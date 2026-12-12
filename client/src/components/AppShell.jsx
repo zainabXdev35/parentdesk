@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, Users, Wallet, BellRing, FileText, LifeBuoy, ScrollText, CalendarCheck,
-  GraduationCap, Bot, Bell, LogOut, Menu, X, School, ClipboardList, Sparkles,
+  GraduationCap, Bot, Bell, LogOut, Menu, X, School, ClipboardList, Sparkles, Settings, Building2, Lock,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useSchool, useMyChildren } from '../context/SchoolContext.jsx';
 
 const NAV = {
+  superadmin: [{ to: '/platform', label: 'Schools', icon: Building2, end: true }],
   admin: [
     { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
     { to: '/admin/students', label: 'Students', icon: Users },
@@ -15,6 +16,7 @@ const NAV = {
     { to: '/admin/reminders', label: 'Reminder Approvals', icon: BellRing, badge: 'reminders' },
     { to: '/admin/documents', label: 'Knowledge Base', icon: FileText },
     { to: '/admin/tickets', label: 'Support Tickets', icon: LifeBuoy, badge: 'tickets' },
+    { to: '/admin/setup', label: 'Setup', icon: Settings },
     { to: '/admin/audit', label: 'Audit Log', icon: ScrollText },
   ],
   teacher: [
@@ -69,6 +71,8 @@ function Sidebar({ items, onNavigate }) {
 
 export default function AppShell() {
   const { user, childId, setChildId } = useAuth();
+  const { loading, classes, school, locked } = useSchool();
+  const trialDays = user.role === 'admin' && school?.status === 'trial' && school.trialEndsAt ? Math.max(0, Math.ceil((new Date(school.trialEndsAt).getTime() - Date.now()) / 86400000)) : null;
   const kids = useMyChildren();
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
@@ -93,6 +97,7 @@ export default function AppShell() {
           <p className="truncate text-sm font-bold">{current}</p>
           <p className="truncate text-xs text-slate-500">{user.school}</p>
         </div>
+        {trialDays != null && <span className="hidden rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700 ring-1 ring-inset ring-amber-200 sm:inline-flex">Trial · {trialDays} {trialDays === 1 ? 'day' : 'days'} left</span>}
         {user.role === 'parent' && (
           <label className="flex items-center gap-2 text-sm">
             <span className="hidden text-slate-500 sm:inline">Child</span>
@@ -103,7 +108,21 @@ export default function AppShell() {
         )}
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-6 lg:px-8 lg:py-8"><Outlet /></main>
+      <main className="mx-auto max-w-6xl px-4 py-6 lg:px-8 lg:py-8">
+        {loading ? <p className="py-20 text-center text-sm text-slate-400">Loading your school…</p>
+          : locked ? (
+            <div className="card mx-auto max-w-lg p-8 text-center"><div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-red-50 text-red-500"><Lock size={22} /></div>
+              <h2 className="text-lg font-bold">{locked.reason === 'trial_expired' ? 'Your trial has ended' : 'This account is paused'}</h2>
+              <p className="mt-2 text-sm text-slate-500">{locked.message}</p></div>
+          )
+          : user.role === 'teacher' && classes.length === 0 ? (
+            <div className="card mx-auto max-w-lg p-8 text-center"><h2 className="text-lg font-bold">No classes assigned yet</h2>
+              <p className="mt-2 text-sm text-slate-500">Ask your school administrator to assign you to a class (Admin → Setup). It will appear here automatically.</p></div>
+          ) : user.role === 'parent' && kids.length === 0 ? (
+            <div className="card mx-auto max-w-lg p-8 text-center"><h2 className="text-lg font-bold">No child linked to your account yet</h2>
+              <p className="mt-2 text-sm text-slate-500">Please contact the school office so they can link your child to this account.</p></div>
+          ) : <Outlet />}
+      </main>
     </div>
   );
 }

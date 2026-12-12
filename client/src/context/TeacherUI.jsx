@@ -9,12 +9,13 @@ export const useTeacherUI = () => useContext(Ctx);
 
 export function TeacherProvider({ children }) {
   const { classes, allStudents } = useSchool();
-  const [selectedClassId, setSelectedClassId] = useState('Class 9-B');
+  const [pickedClassId, setSelectedClassId] = useState('Class 9-B');
   const [commentTab, setCommentTab] = useState('review');
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [modalId, setModalId] = useState(null);
 
-  const currentClassObj = useMemo(() => classes.find((c) => c.id === selectedClassId) || classes[0], [classes, selectedClassId]);
+  const currentClassObj = useMemo(() => classes.find((c) => c.id === pickedClassId) || classes[0], [classes, pickedClassId]);
+  const selectedClassId = currentClassObj?.id; // falls back to the first class if the picked one doesn't exist (new school)
   const studentModal = allStudents.find((s) => s.id === modalId) || null; // always live data
   const setStudentModal = (st) => setModalId(st ? st.id : null);
 

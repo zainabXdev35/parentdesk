@@ -3,6 +3,9 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './context/AuthContext.jsx';
 import AppShell from './components/AppShell.jsx';
 import Login from './pages/Login.jsx';
+import Register from './pages/Register.jsx';
+import Landing from './pages/Landing.jsx';
+import { LIVE } from './config.js';
 import { TeacherProvider } from './context/TeacherUI.jsx';
 
 // Route-level code splitting: each page is fetched only when first visited.
@@ -12,6 +15,8 @@ const AdminFees = lazy(() => import('./pages/admin/Fees.jsx'));
 const AdminReminders = lazy(() => import('./pages/admin/Reminders.jsx'));
 const AdminDocuments = lazy(() => import('./pages/admin/Documents.jsx'));
 const AdminTickets = lazy(() => import('./pages/admin/Tickets.jsx'));
+const PlatformSchools = lazy(() => import('./pages/platform/Schools.jsx'));
+const AdminSetup = lazy(() => import('./pages/admin/Setup.jsx'));
 const AdminAudit = lazy(() => import('./pages/admin/AuditLog.jsx'));
 const TeacherDashboard = lazy(() => import('./pages/teacher/Dashboard.jsx'));
 const TeacherAttendance = lazy(() => import('./pages/teacher/Attendance.jsx'));
@@ -25,11 +30,14 @@ const ParentProgress = lazy(() => import('./pages/parent/Progress.jsx'));
 const ParentAssistant = lazy(() => import('./pages/parent/Assistant.jsx'));
 const ParentNotifications = lazy(() => import('./pages/parent/Notifications.jsx'));
 
+// Where each kind of user lands after login
+export const homeFor = (role) => (role === 'superadmin' ? '/platform' : `/${role}`);
+
 // Role-based route guard: wrong role → bounced to their own area.
 function Protected({ role, children }) {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
-  if (user.role !== role) return <Navigate to={`/${user.role}`} replace />;
+  if (user.role !== role) return <Navigate to={homeFor(user.role)} replace />;
   return children;
 }
 
@@ -40,7 +48,13 @@ export default function App() {
   return (
     <Suspense fallback={<Loading />}>
       <Routes>
-        <Route path="/login" element={user ? <Navigate to={`/${user.role}`} replace /> : <Login />} />
+        <Route path="/" element={user ? <Navigate to={homeFor(user.role)} replace /> : <Landing />} />
+        <Route path="/register" element={LIVE && !user ? <Register /> : <Navigate to="/login" replace />} />
+        <Route path="/login" element={user ? <Navigate to={homeFor(user.role)} replace /> : <Login />} />
+
+        <Route path="/platform" element={<Protected role="superadmin"><AppShell /></Protected>}>
+          <Route index element={<PlatformSchools />} />
+        </Route>
 
         <Route path="/admin" element={<Protected role="admin"><AppShell /></Protected>}>
           <Route index element={<AdminDashboard />} />
@@ -49,6 +63,7 @@ export default function App() {
           <Route path="reminders" element={<AdminReminders />} />
           <Route path="documents" element={<AdminDocuments />} />
           <Route path="tickets" element={<AdminTickets />} />
+          <Route path="setup" element={<AdminSetup />} />
           <Route path="audit" element={<AdminAudit />} />
         </Route>
 
@@ -69,7 +84,7 @@ export default function App() {
           <Route path="notifications" element={<ParentNotifications />} />
         </Route>
 
-        <Route path="*" element={<Navigate to={user ? `/${user.role}` : '/login'} replace />} />
+        <Route path="*" element={<Navigate to={user ? homeFor(user.role) : '/'} replace />} />
       </Routes>
     </Suspense>
   );

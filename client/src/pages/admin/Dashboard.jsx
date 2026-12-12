@@ -4,21 +4,25 @@ import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContai
 import { Card, PageHeader, StatCard, Badge } from '../../components/ui.jsx';
 import { attTrend, feeTrend, pkr } from '../../data/mock.js';
 import { useSchool } from '../../context/SchoolContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { TERM } from '../../config.js';
 
 export default function Dashboard() {
   const { summary, invoices, audit, classes, pendingReminders, openTickets } = useSchool();
-  const nov = invoices.filter((i) => i.term === 'November 2026');
+  const { user } = useAuth();
+  const cur = invoices.filter((i) => i.term === TERM);
+  const nov = cur.length ? cur : invoices;
   const sum = (st) => nov.filter((i) => i.status === st).reduce((a, i) => a + i.amount, 0);
   const overdueFamilies = nov.filter((i) => i.status === 'overdue').length;
   const flagged = summary.flaggedStudents;
 
   return (
     <>
-      <PageHeader title="Good morning, Sana 👋" subtitle="Here is what needs your attention at Bright Future School today." />
+      <PageHeader title={`Good morning, ${user.name.split(' ')[0]} 👋`} subtitle={`Here is what needs your attention at ${user.school} today.`} />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Students" value={summary.totalStudents} hint={`${classes.length} classes · ${summary.markedClassesCount}/${summary.totalClassesCount} marked today`} icon={Users} />
-        <StatCard label="Collected (Nov)" value={pkr(sum('paid'))} hint={`${nov.filter((i) => i.status === 'paid').length} of ${nov.length} invoices`} icon={Wallet} tone="blue" />
+        <StatCard label="Collected" value={pkr(sum('paid'))} hint={`${nov.filter((i) => i.status === 'paid').length} of ${nov.length} invoices`} icon={Wallet} tone="blue" />
         <StatCard label="Overdue fees" value={pkr(sum('overdue'))} hint={`${overdueFamilies} families`} icon={AlertTriangle} tone="red" />
         <StatCard label="Open tickets" value={openTickets} hint="Chatbot couldn't answer" icon={LifeBuoy} tone="amber" />
       </div>

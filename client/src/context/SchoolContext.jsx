@@ -1,18 +1,20 @@
 // ─────────────────────────────────────────────────────────────
-// SchoolContext: ONE shared store for admin, teacher and parent portals.
-// Teacher actions (attendance, marks, comments) update the same data that
-// admins and parents read, so every interface stays in sync.
-// It also persists to localStorage and listens to the `storage` event, so
-// changes made in one browser tab appear live in another tab.
-// TODO(backend): each action below becomes an API call; the store then
-// just caches server responses.
+// SchoolContext: ONE shared store for the admin, teacher and parent portals.
+// Teacher actions (attendance, marks, comments) update the same data that admins and
+// parents read, so every interface stays in sync.
+//   DEMO mode: data lives in the browser (localStorage) and syncs between tabs.
+//   LIVE mode: data comes from the server (GET /api/bootstrap) and every action calls the API.
+//              A tiny GET /api/version check (every 10 s) tells us when to reload.
 // ─────────────────────────────────────────────────────────────
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { useAuth } from './AuthContext.jsx';
-import { TEACHER, TODAY, avgOf, makeInitialData } from '../data/mock.js';
+import { TEACHER, makeInitialData } from '../data/mock.js';
+import { LIVE, MON_SHORT, TODAY, YEAR } from '../config.js';
+import { api } from '../api.js';
+import { assessmentsOf, percent, studentAverage } from '../utils/scoring.js';
 
-const KEY = 'pd_school_v1';
+const KEY = 'pd_school_v2';
 const Ctx = createContext(null);
 export const useSchool = () => useContext(Ctx);
 
@@ -22,27 +24,28 @@ const load = () => {
 };
 
 const hhmm = () => { const n = new Date(); return `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`; };
-const stamp = () => `${TODAY} Nov, ${hhmm()}`;
+const stamp = () => `${TODAY} ${MON_SHORT}, ${hhmm()}`;
 const uid = (p = 'x') => `${p}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 const first = (n) => n.split(' ')[0];
 const BG = ['bg-teal-500', 'bg-sky-500', 'bg-indigo-500', 'bg-emerald-500', 'bg-cyan-600', 'bg-indigo-400'];
+const mean = (xs) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null);
 
-// Personalised AI draft from marks & attendance (stand-in for the LLM call).
-const generateAIDraftText = (student, variant = 0) => {
-  const avg = avgOf(student);
+// Personalised draft from marks & attendance (stand-in until the Gemini call in the AI phase).
+const generateAIDraftText = (student, variant = 0, avg = null) => {
   const f = first(student.name);
   const pick = (opts) => opts[variant % opts.length];
+  if (avg == null) return pick([`${f} has no marks recorded yet. This comment will be updated once assessments are entered.`]);
   if (avg < 60 || student.absences >= 3) return pick([
-    `${f}'s results (${avg}% average) show gaps in a few key topics. A short daily practice routine at home would make a real difference. ${f} has missed ${student.absences} recent classes; regular attendance will help keep progress steady.`,
-    `With a ${avg}% average across Quiz 1 and Midterm, ${f} needs focused revision on core Mathematics concepts. Reducing recent absences (${student.absences} missed classes) will help build classroom continuity.`,
+    `${f}'s results (${avg}% average across subjects) show gaps in a few key topics. A short daily practice routine at home would make a real difference. ${f} has missed ${student.absences} recent classes; regular attendance will help keep progress steady.`,
+    `With a ${avg}% average across subjects, ${f} needs focused revision on core concepts. Reducing recent absences (${student.absences} missed classes) will help build classroom continuity.`,
   ]);
   if (avg >= 82) return pick([
-    `${f} has achieved an impressive ${avg}% average across Quiz 1 and Midterm with strong classroom engagement. Keep up this steady focus heading into final term assessments.`,
-    `${f}'s consistent effort is reflected in a ${avg}% average and reliable attendance. Practicing higher-order word problems will help maintain this top-tier performance.`,
+    `${f} has achieved an impressive ${avg}% average across subjects with strong classroom engagement. Keep up this steady focus heading into final term assessments.`,
+    `${f}'s consistent effort is reflected in a ${avg}% average and reliable attendance. Practising higher-order questions will help maintain this top-tier performance.`,
   ]);
   return pick([
-    `${f} is making steady progress in Mathematics with a ${avg}% average. Reviewing Quiz 1 and Midterm corrections regularly will help push scores above 80%.`,
-    `${f} demonstrates good understanding of class concepts (${avg}% average). Consistent homework completion and active class participation will support further improvement.`,
+    `${f} is making steady progress with a ${avg}% average across subjects. Reviewing assessment corrections regularly will help push scores above 80%.`,
+    `${f} demonstrates good understanding of class concepts (${avg}% average). Consistent homework completion and active participation will support further improvement.`,
   ]);
 };
 
@@ -50,23 +53,32 @@ const generateAIDraftText = (student, variant = 0) => {
 const mapStudents = (d, fn) => ({ ...d, classes: d.classes.map((c) => ({ ...c, students: c.students.map(fn) })) });
 const patchStudent = (d, id, patch) => mapStudents(d, (s) => (s.id === id ? { ...s, ...(typeof patch === 'function' ? patch(s) : patch) } : s));
 const addAudit = (d, user, action, target) => ({ ...d, audit: [{ id: uid('a'), time: stamp(), user, action, target }, ...d.audit] });
-const addNote = (d, n) => ({ ...d, notifications: [{ id: uid('n'), date: `${TODAY} Nov`, unread: true, ...n }, ...d.notifications] });
+const addNote = (d, n) => ({ ...d, notifications: [{ id: uid('n'), date: `${TODAY} ${MON_SHORT}`, unread: true, ...n }, ...d.notifications] });
+const classOfStudent = (d, studentId) => d.classes.find((c) => c.students.some((s) => s.id === studentId));
+const avgIn = (d, student) => studentAverage(student.scores, assessmentsOf(classOfStudent(d, student.id)));
 
 const T = `${TEACHER.name} (Teacher)`;
 const ADMIN = 'Sana Rehman (Admin)';
-const PARENT_PREFIX = 'Parent';
+const EMPTY = { classes: [], invoices: [], reminders: [], tickets: [], notifications: [], audit: [], automationLogs: [], documents: [], school: null };
 
 export function SchoolProvider({ children }) {
-  const [data, setData] = useState(load);
+  const { user } = useAuth();
+  const [data, setData] = useState(LIVE ? EMPTY : load);
+  const [loadedFor, setLoadedFor] = useState(null); // LIVE: which user's data is currently loaded
+  const uidRef = useRef(null);
+  uidRef.current = user?.id ?? null;
+  const dirty = useRef(new Set());    // LIVE: unsaved local edits (a background reload must never wipe what a teacher is typing)
+  const versionRef = useRef(null);    // LIVE: the last data version we loaded
   const ref = useRef(data);
   ref.current = data;
   const [toasts, setToasts] = useState([]);
 
   const commit = useCallback((next) => { ref.current = next; setData(next); }, []);
 
-  // persist + cross-tab live sync
-  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* ignore */ } }, [data]);
+  // DEMO: persist + cross-tab live sync
+  useEffect(() => { if (LIVE) return; try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* ignore */ } }, [data]);
   useEffect(() => {
+    if (LIVE) return undefined;
     const onStorage = (e) => { if (e.key === KEY && e.newValue) { try { setData(JSON.parse(e.newValue)); } catch { /* ignore */ } } };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -79,23 +91,42 @@ export function SchoolProvider({ children }) {
   }, []);
 
   // ── derived views ──
-  const allStudents = useMemo(() => data.classes.flatMap((c) =>
-    c.students.map((s) => ({ ...s, classId: c.id, room: c.room, avg: avgOf(s) }))), [data.classes]);
+  // DEMO mode: work out "can this user edit this subject" and class averages locally.
+  // LIVE mode: the server already did both (and applied the privacy rules).
+  const classes = useMemo(() => {
+    if (LIVE) return data.classes;
+    return data.classes.map((c) => ({
+      ...c,
+      subjects: c.subjects.map((sub) => ({
+        ...sub,
+        canEdit: user?.role === 'admin' || (user?.role === 'teacher' && sub.teacher === user.name),
+        assessments: sub.assessments.map((a) => {
+          const pcts = c.students.filter((s) => s.scores?.[a.id] != null).map((s) => percent(s.scores[a.id], a.max));
+          return { ...a, classAvg: pcts.length >= 3 ? mean(pcts) : null };
+        }),
+      })),
+    }));
+  }, [data.classes, user]);
+
+  const allStudents = useMemo(() => classes.flatMap((c) => {
+    const assessments = assessmentsOf(c);
+    return c.students.map((s) => ({ ...s, classId: c.id, room: c.room, teacher: c.teachers?.join(', ') || TEACHER.name, avg: studentAverage(s.scores, assessments) }));
+  }), [classes]);
 
   const summary = useMemo(() => {
-    const classAverages = data.classes.map((c) => {
-      const scored = c.students.filter((s) => s.quiz1 || s.midterm);
-      const m = (k) => (scored.length ? Math.round(scored.reduce((a, s) => a + s[k], 0) / scored.length) : 0);
-      return { id: c.id, quiz1: m('quiz1'), midterm: m('midterm') };
-    });
-    const marked = data.classes.filter((c) => c.submittedToday).length;
+    const subjectNames = [...new Set(classes.flatMap((c) => c.subjects.map((s) => s.name)))].sort();
+    const classAverages = classes.map((c) => ({
+      id: c.id,
+      subjects: Object.fromEntries(c.subjects.map((sub) => [sub.name, mean(c.students.map((st) => studentAverage(st.scores, sub.assessments)).filter((v) => v != null))])),
+    }));
+    const marked = classes.filter((c) => c.submittedToday).length;
     return {
       allStudents, totalStudents: allStudents.length, markedClassesCount: marked,
-      totalClassesCount: data.classes.length, remainingToMark: data.classes.length - marked,
+      totalClassesCount: classes.length, remainingToMark: classes.length - marked,
       reviewCommentsCount: allStudents.filter((s) => s.commentStatus === 'review').length,
-      flaggedStudents: allStudents.filter((s) => s.absences >= 3), classAverages,
+      flaggedStudents: allStudents.filter((s) => s.absences >= 3), classAverages, subjectNames,
     };
-  }, [data.classes, allStudents]);
+  }, [classes, allStudents]);
 
   const pendingReminders = data.reminders.filter((r) => r.status === 'pending').length;
   const openTickets = data.tickets.filter((t) => t.status === 'open').length;
@@ -141,17 +172,17 @@ export function SchoolProvider({ children }) {
     const d = ref.current; let n = 0;
     const next = { ...d, classes: d.classes.map((c) => (c.id !== classId ? c : { ...c, students: c.students.map((s) => {
       if (s.commentStatus !== 'none') return s;
-      n += 1; return { ...s, commentStatus: 'review', commentText: generateAIDraftText(s, 0) };
+      n += 1; return { ...s, commentStatus: 'review', commentText: generateAIDraftText(s, 0, studentAverage(s.scores, assessmentsOf(c))) };
     }) })) };
     if (n) { commit(next); toast(`Generated ${n} AI comment drafts for ${classId}`); }
     return n;
   };
-  const draftOne = (studentId) => commit(patchStudent(ref.current, studentId, (s) => ({ commentStatus: 'review', commentText: generateAIDraftText(s, 0) })));
+  const draftOne = (studentId) => { const d = ref.current; commit(patchStudent(d, studentId, (s) => ({ commentStatus: 'review', commentText: generateAIDraftText(s, 0, avgIn(d, s)) }))); };
 
   const commentAction = (student, action) => {
     let d = ref.current;
     if (action === 'regenerate') {
-      d = patchStudent(d, student.id, (s) => { const v = (s.draftVariant || 0) + 1; return { draftVariant: v, commentText: generateAIDraftText(s, v) }; });
+      d = patchStudent(d, student.id, (s) => { const v = (s.draftVariant || 0) + 1; return { draftVariant: v, commentText: generateAIDraftText(s, v, avgIn(d, s)) }; });
       return commit(d);
     }
     d = patchStudent(d, student.id, { commentStatus: action });
@@ -163,8 +194,31 @@ export function SchoolProvider({ children }) {
     commit(d);
   };
   const updateCommentText = (id, text) => commit(patchStudent(ref.current, id, { commentText: text }));
-  const editScore = (id, field, raw) => commit(patchStudent(ref.current, id, { [field]: Math.max(0, Math.min(100, Number(raw) || 0)) }));
-  const saveMarks = (classId) => { commit(addAudit(ref.current, T, 'Saved marks', classId)); toast(`Marks saved for ${classId}`); };
+
+  // marks: edit one student's score for one assessment ('' clears it)
+  const editScore = (studentId, assessmentId, raw) => {
+    const d = ref.current;
+    const a = assessmentsOf(classOfStudent(d, studentId)).find((x) => x.id === assessmentId); if (!a) return;
+    commit(patchStudent(d, studentId, (s) => {
+      const scores = { ...s.scores };
+      if (raw === '' || raw == null) delete scores[assessmentId]; else scores[assessmentId] = Math.max(0, Math.min(a.max, Number(raw) || 0));
+      return { scores };
+    }));
+  };
+  const saveMarks = (classId, subjectId) => {
+    const sub = ref.current.classes.find((c) => c.id === classId)?.subjects.find((s) => s.id === subjectId);
+    commit(addAudit(ref.current, T, 'Saved marks', `${classId} · ${sub?.name ?? ''}`)); toast(`Marks saved for ${classId} · ${sub?.name ?? ''}`);
+  };
+  const withSubject = (d, classId, subjectId, fn) => ({ ...d, classes: d.classes.map((c) => (c.id !== classId ? c : { ...c, subjects: c.subjects.map((s) => (s.id === subjectId ? fn(s) : s)) })) });
+  const addAssessment = (classId, subjectId, { name, max }) => {
+    commit(withSubject(ref.current, classId, subjectId, (s) => ({ ...s, assessments: [...s.assessments, { id: uid('as'), name, max: Number(max) || 100, weight: 1, classAvg: null }] })));
+    toast(`Added “${name}”`);
+  };
+  const removeAssessment = (classId, subjectId, assessmentId) => {
+    let d = withSubject(ref.current, classId, subjectId, (s) => ({ ...s, assessments: s.assessments.filter((a) => a.id !== assessmentId) }));
+    d = mapStudents(d, (s) => { if (s.scores?.[assessmentId] == null) return s; const scores = { ...s.scores }; delete scores[assessmentId]; return { ...s, scores }; });
+    commit(d);
+  };
 
   // ── ADMIN actions ──
   const addStudent = ({ name, classId, parent, phone }) => {
@@ -172,7 +226,7 @@ export function SchoolProvider({ children }) {
     const cls = d.classes.find((c) => c.id === classId); if (!cls) return false;
     const s = { id: uid('s'), roll: cls.students.length + 1, initials: name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase(),
       avatarBg: BG[name.length % BG.length], name, parent, phone, parentId: uid('p'), status: 'Present', absences: 0,
-      quiz1: 0, midterm: 0, commentStatus: 'none', commentText: '', draftVariant: 0, history: {} };
+      scores: {}, commentStatus: 'none', commentText: '', draftVariant: 0, history: {} };
     d = { ...d, classes: d.classes.map((c) => (c.id === classId ? { ...c, students: [...c.students, s] } : c)) };
     commit(addAudit(d, ADMIN, 'Added student', `${name} (${classId})`));
     return true;
@@ -189,7 +243,7 @@ export function SchoolProvider({ children }) {
   };
   const markInvoicePaid = (id) => {
     const d = ref.current; const inv = d.invoices.find((i) => i.id === id);
-    let next = { ...d, invoices: d.invoices.map((i) => (i.id === id ? { ...i, status: 'paid', paidOn: `${TODAY} Nov 2026` } : i)) };
+    let next = { ...d, invoices: d.invoices.map((i) => (i.id === id ? { ...i, status: 'paid', paidOn: `${TODAY} ${MON_SHORT} ${YEAR}` } : i)) };
     next = addAudit(next, ADMIN, 'Marked invoice paid', inv ? inv.id : id);
     commit(next);
   };
@@ -203,12 +257,27 @@ export function SchoolProvider({ children }) {
   };
   const rejectReminder = (id) => { const d = ref.current; commit({ ...d, reminders: d.reminders.map((r) => (r.id === id ? { ...r, status: 'rejected' } : r)) }); };
 
+  // knowledge base (DEMO versions simulate the processing steps)
+  const uploadDocument = (file, audience = 'parents') => {
+    if (!/\.(pdf|txt|md)$/i.test(file.name)) { toast('Only PDF, TXT or MD files are supported.'); return null; }
+    const id = uid('d');
+    const doc = { id, title: file.name.replace(/\.[^.]+$/, '').replace(/^\d+[\s_.-]+/, '').replace(/_+/g, ' ').trim(), filename: file.name, size: file.size, audience, status: 'processing', error: '', pages: 0, chunks: 0, indexed: false };
+    commit({ ...ref.current, documents: [doc, ...ref.current.documents] });
+    setTimeout(() => {
+      const d = ref.current;
+      commit(addAudit({ ...d, documents: d.documents.map((x) => (x.id === id ? { ...x, status: 'ready', pages: Math.max(1, Math.round(file.size / 3000)), chunks: Math.max(1, Math.round(file.size / 900)) } : x)) }, ADMIN, 'Uploaded document', doc.title));
+    }, 1800);
+    return doc;
+  };
+  const deleteDocument = (id) => { const d = ref.current; const doc = d.documents.find((x) => x.id === id); commit(addAudit({ ...d, documents: d.documents.filter((x) => x.id !== id) }, ADMIN, 'Deleted document', doc?.title || id)); };
+  const setDocumentAudience = (id, audience) => { const d = ref.current; commit({ ...d, documents: d.documents.map((x) => (x.id === id ? { ...x, audience } : x)) }); };
+
   const addTicket = ({ studentId, parent, child, question, note }) => {
     const d = ref.current;
     const n = Math.max(200, ...d.tickets.map((t) => Number(t.id.replace('T-', '')) || 0)) + 1;
     const id = 'T-' + n;
     const now = new Date(); const h = now.getHours() % 12 || 12;
-    const date = `${TODAY} Nov, ${h}:${String(now.getMinutes()).padStart(2, '0')} ${now.getHours() >= 12 ? 'PM' : 'AM'}`;
+    const date = `${TODAY} ${MON_SHORT}, ${h}:${String(now.getMinutes()).padStart(2, '0')} ${now.getHours() >= 12 ? 'PM' : 'AM'}`;
     commit({ ...d, tickets: [{ id, studentId, parent, child, channel: 'Chatbot', date, status: 'open', question, note }, ...d.tickets] });
     return id;
   };
@@ -224,10 +293,132 @@ export function SchoolProvider({ children }) {
 
   const resetData = () => { localStorage.removeItem(KEY); commit(makeInitialData()); };
 
+  // ───────────────────────── LIVE MODE: the same actions, but they call the backend ─────────────────────────
+  const refresh = useCallback(async () => {
+    try { const d = await api.get('/bootstrap'); versionRef.current = d.school?.version ?? 0; commit(d); }
+    catch (e) { if (e.status !== 401) toast(e.message); }
+    finally { setLoadedFor(uidRef.current); }
+  }, [commit, toast]);
+
+  useEffect(() => {
+    if (!LIVE) return undefined;
+    if (!user) { commit(EMPTY); dirty.current.clear(); versionRef.current = null; setLoadedFor(null); return undefined; }
+    refresh();
+    // "Has anything changed?" is a tiny request. We only reload everything when the answer is yes
+    // (and never while someone has unsaved edits on screen).
+    const tick = async () => {
+      if (document.hidden || dirty.current.size > 0) return;
+      try {
+        const v = await api.get('/version');
+        if (v.version !== versionRef.current || (v.locked || null) !== (ref.current.locked?.reason || null)) await refresh();
+      } catch { /* offline: try again next time */ }
+    };
+    const id = setInterval(tick, 10000);
+    window.addEventListener('focus', tick);
+    return () => { clearInterval(id); window.removeEventListener('focus', tick); };
+  }, [user, refresh, commit]);
+
+  const guard = (fn) => async (...args) => { try { return await fn(...args); } catch (e) { toast(e.message); return undefined; } };
+  const markDirty = (key, fn) => (...args) => { dirty.current.add(key(...args)); return fn(...args); };
+  const classOf = (id) => ref.current.classes.find((c) => c.id === id);
+  const studentIn = (id) => ref.current.classes.flatMap((c) => c.students).find((x) => x.id === id);
+
+  const live = !LIVE ? {} : {
+    // local edits (saved when the teacher presses Submit / Save)
+    setAttendance: markDirty((c) => `att:${c}`, setAttendance),
+    unlockAttendance: markDirty((c) => `att:${c}`, unlockAttendance),
+    editScore: markDirty(() => 'marks', editScore),
+    updateCommentText: markDirty((id) => `cm:${id}`, updateCommentText),
+
+    submitAttendance: guard(async (classId) => {
+      const cls = classOf(classId); if (!cls) return;
+      const r = await api.post('/attendance/submit', { classId: cls.dbId, records: cls.students.map((s) => ({ studentId: s.id, status: s.status })) });
+      dirty.current.delete(`att:${classId}`); await refresh();
+      toast(r.newAlerts ? `Saved. ${r.newAlerts} parent ${r.newAlerts === 1 ? 'alert' : 'alerts'} sent` : 'Attendance saved. No new alerts.');
+    }),
+    // save the scores of ONE class + subject
+    saveMarks: guard(async (classId, subjectId) => {
+      const cls = classOf(classId); const sub = cls?.subjects.find((s) => s.id === subjectId); if (!sub) return;
+      const scores = cls.students.flatMap((st) => sub.assessments.map((a) => ({ studentId: st.id, assessmentId: a.id, score: st.scores?.[a.id] ?? null })));
+      if (!scores.length) return toast('Add an assessment first.');
+      await api.put(`/scores/class/${cls.dbId}/subject/${subjectId}`, { scores });
+      dirty.current.delete('marks'); await refresh(); toast(`Marks saved for ${classId} · ${sub.name}`);
+    }),
+    addAssessment: guard(async (classId, subjectId, { name, max }) => {
+      if (dirty.current.has('marks')) return toast('Save your marks first, then add the assessment.');
+      await api.post('/assessments', { classId: classOf(classId).dbId, subjectId, name, max: Number(max) || 100 }); await refresh(); toast(`Added “${name}”`);
+    }),
+    removeAssessment: guard(async (classId, subjectId, assessmentId) => {
+      if (dirty.current.has('marks')) return toast('Save your marks first.');
+      await api.del(`/assessments/${assessmentId}`); await refresh();
+    }),
+
+    // comments: drafts are saved as "review"; only an approved comment is ever visible to parents
+    draftComments: (classId) => {
+      const n = draftComments(classId); // optimistic local update, returns how many
+      const cls = classOf(classId);
+      Promise.all(cls.students.filter((s) => s.commentStatus === 'review').map((s) => api.put(`/comments/${s.id}`, { status: 'review', text: s.commentText }))).then(refresh).catch((e) => toast(e.message));
+      return n;
+    },
+    draftOne: guard(async (studentId) => {
+      draftOne(studentId);
+      await api.put(`/comments/${studentId}`, { status: 'review', text: studentIn(studentId).commentText }); await refresh();
+    }),
+    commentAction: guard(async (student, action) => {
+      if (action === 'regenerate') { dirty.current.add(`cm:${student.id}`); return commentAction(student, action); }
+      await api.put(`/comments/${student.id}`, { status: action, text: studentIn(student.id)?.commentText });
+      dirty.current.delete(`cm:${student.id}`); await refresh();
+      toast(action === 'approved' ? `Comment for ${first(student.name)} approved. The parent has been notified.` : `Draft for ${first(student.name)} moved to Rejected`);
+    }),
+
+    // admin
+    addStudent: guard(async (f) => {
+      const r = await api.post('/students', { name: f.name, className: f.classId, parentName: f.parent, parentPhone: f.phone, parentEmail: f.email || '' });
+      await refresh(); return { ok: true, credentials: r.credentials ? [r.credentials] : [] };
+    }),
+    // LIVE: pass the CSV File itself (the server reads it properly, including quoted commas)
+    importStudents: guard(async (fileOrRows) => {
+      let r;
+      if (fileOrRows instanceof File) { const fd = new FormData(); fd.append('file', fileOrRows); r = await api.upload('/students/import', fd); }
+      else r = await api.post('/students/import', { rows: fileOrRows.map((x) => ({ name: x.name, class: x.classId, parent: x.parent, phone: x.phone, email: x.email })) });
+      await refresh();
+      return { added: r.created, skipped: r.errors.length, errors: r.errors, credentials: r.credentials };
+    }),
+    markInvoicePaid: guard(async (id) => {
+      const inv = ref.current.invoices.find((i) => i.id === id); if (!inv) return;
+      await api.patch(`/fees/${inv.dbId}/pay`); await refresh();
+    }),
+    replyTicket: guard(async (id, text) => {
+      const tk = ref.current.tickets.find((x) => x.id === id); if (!tk) return;
+      await api.post(`/tickets/${tk.dbId}/reply`, { text }); await refresh();
+    }),
+
+    // knowledge base
+    uploadDocument: guard(async (file, audience = 'parents') => {
+      const fd = new FormData(); fd.append('file', file); fd.append('audience', audience);
+      const doc = await api.upload('/documents', fd); await refresh();
+      if (doc.status === 'failed') toast(doc.error || 'Could not read that file.');
+      return doc;
+    }),
+    deleteDocument: guard(async (id) => { await api.del(`/documents/${id}`); await refresh(); }),
+    setDocumentAudience: guard(async (id, audience) => { await api.patch(`/documents/${id}`, { audience }); await refresh(); }),
+
+    // parent
+    addTicket: async ({ studentId, question, note }) => {
+      try { const t = await api.post('/tickets', { studentId, question, note }); await refresh(); return t.id; }
+      catch (e) { toast(e.message); return 'T-?'; }
+    },
+    markRead: guard(async () => { await api.patch('/notifications/read'); await refresh(); }),
+    resetData: () => {},
+  };
+
   const value = {
-    ...data, allStudents, summary, pendingReminders, openTickets, toast, resetData,
-    setAttendance, unlockAttendance, submitAttendance, draftComments, draftOne, commentAction, updateCommentText, editScore, saveMarks,
-    addStudent, importStudents, markInvoicePaid, updateReminder, approveReminder, rejectReminder, addTicket, replyTicket, markRead,
+    ...data, classes, loading: LIVE && !!user && loadedFor !== user.id, refresh, allStudents, summary, pendingReminders, openTickets, toast, resetData,
+    setAttendance, unlockAttendance, submitAttendance, draftComments, draftOne, commentAction, updateCommentText,
+    editScore, saveMarks, addAssessment, removeAssessment,
+    addStudent, importStudents, markInvoicePaid, updateReminder, approveReminder, rejectReminder,
+    uploadDocument, deleteDocument, setDocumentAudience, addTicket, replyTicket, markRead,
+    ...live, // in live mode these replace the demo versions above
   };
 
   return (

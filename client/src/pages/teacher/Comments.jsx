@@ -28,6 +28,7 @@ import {
 import { useSchool } from '../../context/SchoolContext.jsx';
 import { useTeacherUI } from '../../context/TeacherUI.jsx';
 import { TODAY_LABEL } from '../../data/mock.js';
+import { studentAverage } from '../../utils/scoring.js';
 
 // Nav ids from the original single-file module map to real routes now.
 const useGo = () => {
@@ -171,7 +172,7 @@ export default function TeacherComments() {
               ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                   {classCommentsByTab[commentTab].map((student) => {
-                    const avg = Math.round((student.quiz1 + student.midterm) / 2);
+                    const avg = studentAverage(student.scores, currentClassObj.subjects.flatMap((x) => x.assessments)) ?? 0;
                     const isEditing = editingCommentId === student.id;
 
                     return (

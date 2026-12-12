@@ -1,200 +1,140 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  LayoutGrid,
-  CalendarCheck,
-  ClipboardList,
-  Sparkles,
-  Users,
-  LogOut,
-  GraduationCap,
-  Calendar,
-  AlertTriangle,
-  ArrowRight,
-  Check,
-  X,
-  Clock,
-  Pencil,
-  GitBranch,
-  ShieldCheck,
-  RotateCw,
-  CheckCircle2,
-  Search,
-  Upload,
-  Menu,
-  Phone,
-  BookOpen
-} from 'lucide-react';
+import { Lock, Plus, Save, Sparkles, X } from 'lucide-react';
 import { useSchool } from '../../context/SchoolContext.jsx';
 import { useTeacherUI } from '../../context/TeacherUI.jsx';
-import { TODAY_LABEL } from '../../data/mock.js';
+import { fmtPct, studentAverage } from '../../utils/scoring.js';
 
-// Nav ids from the original single-file module map to real routes now.
-const useGo = () => {
-  const navigate = useNavigate();
-  return (id) => navigate(id === 'dashboard' ? '/teacher' : `/teacher/${id}`);
-};
-
+// Marks: pick a class, pick a subject, fill the grid of assessments.
+// You can edit only the subjects you teach (the server enforces this too); other subjects are read-only.
 export default function TeacherMarks() {
-  const setActiveNav = useGo();
-  const { classes: classesData, toast: pushToast, editScore: handleScoreEdit, draftOne, saveMarks } = useSchool();
-  const { selectedClassId, setSelectedClassId, currentClassObj, setCommentTab } = useTeacherUI();
+  const navigate = useNavigate();
+  const { classes: classesData, editScore, saveMarks, addAssessment, removeAssessment, draftOne } = useSchool();
+  const { setSelectedClassId, currentClassObj, setCommentTab } = useTeacherUI();
+  const [pickedSubject, setPickedSubject] = useState(null);
+  const [adding, setAdding] = useState({ name: '', max: '20' });
+
+  const subjects = currentClassObj.subjects;
+  const subject = subjects.find((s) => s.id === pickedSubject) ?? subjects.find((s) => s.canEdit) ?? subjects[0];
+
+  const submitNew = (e) => {
+    e.preventDefault();
+    if (!adding.name.trim()) return;
+    addAssessment(currentClassObj.id, subject.id, { name: adding.name.trim(), max: adding.max });
+    setAdding({ name: '', max: '20' });
+  };
+
   return (
-            <div className="space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-[22px] font-bold text-[#132a38] tracking-tight">Marks</h2>
-                  <p className="text-[13px] text-[#6a8190] mt-0.5">
-                    Mathematics · enter Quiz 1 and Midterm scores or import CSV
-                  </p>
-                </div>
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-[22px] font-bold text-[#132a38] tracking-tight">Marks</h2>
+          <p className="text-[13px] text-[#6a8190] mt-0.5">
+            {subject ? `${currentClassObj.id} · ${subject.name}${subject.teacher ? ` · taught by ${subject.teacher}` : ''}` : currentClassObj.id}
+          </p>
+        </div>
+        {subject?.canEdit && (
+          <button type="button" onClick={() => saveMarks(currentClassObj.id, subject.id)}
+            className="px-4 py-2 rounded-xl bg-[#178466] hover:bg-[#136a54] text-white text-[12.5px] font-semibold shadow-sm transition flex items-center gap-1.5">
+            <Save className="w-3.5 h-3.5" /> Save marks
+          </button>
+        )}
+      </div>
 
-                <div className="flex items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      pushToast(`CSV imported for ${currentClassObj.id} (8 student records)`)
-                    }
-                    className="px-3.5 py-2 rounded-xl bg-white hover:bg-[#f0f6f9] border border-[#dce7ed] text-[#284252] text-[12.5px] font-semibold flex items-center gap-1.5 transition"
-                  >
-                    <Upload className="w-3.5 h-3.5 text-[#178466]" />
-                    <span>Import CSV</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      saveMarks(currentClassObj.id);
-                    }}
-                    className="px-4 py-2 rounded-xl bg-[#178466] hover:bg-[#136a54] text-white text-[12.5px] font-semibold shadow-sm transition"
-                  >
-                    Save Marks
-                  </button>
-                </div>
-              </div>
+      {/* class selector */}
+      <div className="flex flex-wrap gap-2">
+        {classesData.map((c) => (
+          <button key={c.id} type="button" onClick={() => { setSelectedClassId(c.id); setPickedSubject(null); }}
+            className={`px-3.5 py-1.5 rounded-full text-[12.5px] font-semibold border transition ${c.id === currentClassObj.id ? 'bg-[#178466] border-[#178466] text-white' : 'bg-white border-[#dce7ed] text-[#284252] hover:bg-[#f0f6f9]'}`}>
+            {c.id}
+          </button>
+        ))}
+      </div>
 
-              {/* Class Selector Pills */}
-              <div className="flex flex-wrap items-center gap-2.5">
-                {classesData.map((cls) => {
-                  const active = cls.id === selectedClassId;
-                  return (
-                    <button
-                      key={cls.id}
-                      type="button"
-                      onClick={() => setSelectedClassId(cls.id)}
-                      className={`px-4 py-2 rounded-xl text-[13px] font-semibold transition ${
-                        active
-                          ? 'bg-[#178466] text-white shadow-sm'
-                          : 'bg-white text-[#344d5c] border border-[#dce7ed] hover:bg-[#f0f6f9]'
-                      }`}
-                    >
-                      {cls.id}
-                    </button>
-                  );
-                })}
-              </div>
+      {subjects.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[#cfdde5] bg-white p-10 text-center text-[13px] text-[#6a8190]">
+          No subjects are set up for {currentClassObj.id} yet. Ask your administrator to add them (Admin → Setup).
+        </div>
+      ) : (
+        <>
+          {/* subject tabs */}
+          <div className="flex flex-wrap gap-2 border-b border-[#e3edf2] pb-3">
+            {subjects.map((s) => (
+              <button key={s.id} type="button" onClick={() => setPickedSubject(s.id)}
+                className={`px-3.5 py-2 rounded-xl text-[12.5px] font-semibold flex items-center gap-1.5 transition ${s.id === subject.id ? 'bg-[#e6f4ef] text-[#136a54] ring-1 ring-[#bfe3d6]' : 'text-[#5c7382] hover:bg-[#f0f6f9]'}`}>
+                {!s.canEdit && <Lock className="w-3 h-3 opacity-60" />}{s.name}
+                <span className="text-[11px] font-normal opacity-70">{s.teacher ? s.teacher.split(' ')[0] : 'no teacher'}</span>
+              </button>
+            ))}
+          </div>
 
-              {/* Marks Table Card */}
-              <div className="bg-white rounded-2xl border border-[#e3edf2] shadow-[0_1px_2px_rgba(16,42,56,0.03)] overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-[#f7fafc] border-b border-[#e8f0f4] text-[11.5px] font-semibold text-[#6a8190]">
-                        <th className="py-3.5 px-6">Roll</th>
-                        <th className="py-3.5 px-4">Student</th>
-                        <th className="py-3.5 px-4">Quiz 1 (/100)</th>
-                        <th className="py-3.5 px-4">Midterm (/100)</th>
-                        <th className="py-3.5 px-4">Average</th>
-                        <th className="py-3.5 px-6 text-right">AI Comment</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#f0f5f8] text-[13.5px]">
-                      {currentClassObj.students.map((st) => {
-                        const avg = Math.round((st.quiz1 + st.midterm) / 2);
-                        return (
-                          <tr key={st.id} className="hover:bg-[#fafcfd]">
-                            <td className="py-3.5 px-6 text-[12px] text-[#7a909e] font-medium">
-                              {st.roll}
-                            </td>
-                            <td className="py-3.5 px-4">
-                              <div className="flex items-center gap-3">
-                                <div
-                                  className={`w-8 h-8 rounded-full ${st.avatarBg} text-white font-bold text-xs flex items-center justify-center shrink-0`}
-                                >
-                                  {st.initials}
-                                </div>
-                                <span className="font-bold text-[#132a38]">{st.name}</span>
-                              </div>
-                            </td>
-                            <td className="py-3.5 px-4">
-                              <input
-                                type="number"
-                                min="0"
-                                max="100"
-                                value={st.quiz1}
-                                onChange={(e) =>
-                                  handleScoreEdit(st.id, 'quiz1', e.target.value)
-                                }
-                                className="w-20 px-2.5 py-1.5 rounded-lg border border-[#dce7ed] font-semibold text-[#132a38] focus:outline-none focus:border-[#178466]"
-                              />
-                            </td>
-                            <td className="py-3.5 px-4">
-                              <input
-                                type="number"
-                                min="0"
-                                max="100"
-                                value={st.midterm}
-                                onChange={(e) =>
-                                  handleScoreEdit(st.id, 'midterm', e.target.value)
-                                }
-                                className="w-20 px-2.5 py-1.5 rounded-lg border border-[#dce7ed] font-semibold text-[#132a38] focus:outline-none focus:border-[#178466]"
-                              />
-                            </td>
-                            <td className="py-3.5 px-4">
-                              <span
-                                className={`px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold ${
-                                  avg >= 75
-                                    ? 'bg-[#e4f7ed] text-[#15804d]'
-                                    : avg >= 60
-                                    ? 'bg-[#e6f2f8] text-[#136a54]'
-                                    : 'bg-[#fde8ec] text-[#c93b52]'
-                                }`}
-                              >
-                                {avg}% avg
-                              </span>
-                            </td>
-                            <td className="py-3.5 px-6 text-right">
-                              {st.commentStatus === 'approved' ? (
-                                <span className="text-[12px] font-semibold text-[#15804d]">
-                                  Approved
-                                </span>
-                              ) : st.commentStatus === 'review' ? (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setCommentTab('review');
-                                    setActiveNav('comments');
-                                  }}
-                                  className="text-[12px] font-semibold text-[#d98218] hover:underline"
-                                >
-                                  In review →
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => { draftOne(st.id); setCommentTab('review'); setActiveNav('comments'); }}
-                                  className="text-[12px] font-semibold text-[#136a54] hover:underline"
-                                >
-                                  + Draft AI
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
+          {!subject.canEdit && (
+            <p className="rounded-xl bg-[#f4f8fa] px-4 py-2.5 text-[12.5px] text-[#5c7382]">
+              You can view {subject.name} but only {subject.teacher || 'an administrator'} can change its marks.
+            </p>
+          )}
+
+          <div className="bg-white rounded-2xl border border-[#e3edf2] overflow-x-auto">
+            <table className="w-full text-left">
+              <thead>
+                <tr className="bg-[#f7fafc] text-[11px] uppercase tracking-wide text-[#7a909e]">
+                  <th className="px-4 py-3 font-semibold">Student</th>
+                  {subject.assessments.map((a) => (
+                    <th key={a.id} className="px-3 py-3 font-semibold whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1">{a.name} <span className="normal-case font-normal">/ {a.max}</span>
+                        {subject.canEdit && (
+                          <button type="button" title="Remove this assessment" onClick={() => { if (window.confirm(`Remove “${a.name}” and all its scores?`)) removeAssessment(currentClassObj.id, subject.id, a.id); }}
+                            className="text-[#a3b5c1] hover:text-[#c93b52]"><X className="w-3 h-3" /></button>)}
+                      </span>
+                    </th>
+                  ))}
+                  <th className="px-3 py-3 font-semibold">Subject avg</th>
+                  <th className="px-3 py-3" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#edf3f6] text-[13px]">
+                {currentClassObj.students.map((st) => (
+                  <tr key={st.id} className="hover:bg-[#fafcfd]">
+                    <td className="px-4 py-2.5 font-semibold text-[#132a38] whitespace-nowrap">{st.name}</td>
+                    {subject.assessments.map((a) => (
+                      <td key={a.id} className="px-3 py-2">
+                        {subject.canEdit ? (
+                          <input type="number" min="0" max={a.max} step="0.5" value={st.scores?.[a.id] ?? ''} aria-label={`${st.name} ${a.name}`}
+                            onChange={(e) => editScore(st.id, a.id, e.target.value)}
+                            className="w-20 rounded-lg border border-[#dce7ed] px-2.5 py-1.5 text-[13px] outline-none focus:border-[#178466] focus:ring-2 focus:ring-[#d4f1e7]" />
+                        ) : <span className="text-[#284252]">{st.scores?.[a.id] ?? '—'}</span>}
+                      </td>
+                    ))}
+                    <td className="px-3 py-2.5 font-semibold text-[#136a54]">{fmtPct(studentAverage(st.scores, subject.assessments))}</td>
+                    <td className="px-3 py-2 text-right">
+                      <button type="button" onClick={() => { draftOne(st.id); setCommentTab('review'); navigate('/teacher/comments'); }}
+                        className="text-[12px] font-semibold text-[#178466] hover:underline inline-flex items-center gap-1"><Sparkles className="w-3 h-3" /> Draft comment</button>
+                    </td>
+                  </tr>
+                ))}
+                <tr className="bg-[#f7fafc] text-[12.5px] text-[#5c7382]">
+                  <td className="px-4 py-2.5 font-semibold">Class average</td>
+                  {subject.assessments.map((a) => <td key={a.id} className="px-3 py-2.5 font-semibold">{fmtPct(a.classAvg)}</td>)}
+                  <td colSpan={2} />
+                </tr>
+              </tbody>
+            </table>
+            {subject.assessments.length === 0 && <p className="px-4 py-8 text-center text-[13px] text-[#6a8190]">No assessments yet. {subject.canEdit ? 'Add the first one below (for example “Quiz 1”).' : ''}</p>}
+          </div>
+
+          {subject.canEdit && (
+            <form onSubmit={submitNew} className="flex flex-wrap items-end gap-3 rounded-2xl border border-[#e3edf2] bg-white p-4">
+              <div><label className="block text-[11px] font-semibold uppercase tracking-wide text-[#7a909e] mb-1">New assessment</label>
+                <input value={adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} placeholder="e.g. Quiz 2"
+                  className="w-48 rounded-lg border border-[#dce7ed] px-3 py-2 text-[13px] outline-none focus:border-[#178466]" /></div>
+              <div><label className="block text-[11px] font-semibold uppercase tracking-wide text-[#7a909e] mb-1">Out of</label>
+                <input type="number" min="1" value={adding.max} onChange={(e) => setAdding({ ...adding, max: e.target.value })}
+                  className="w-24 rounded-lg border border-[#dce7ed] px-3 py-2 text-[13px] outline-none focus:border-[#178466]" /></div>
+              <button className="px-3.5 py-2 rounded-xl border border-[#cfe3da] bg-[#f1f9f6] text-[#136a54] text-[12.5px] font-semibold hover:bg-[#e6f4ef] flex items-center gap-1.5"><Plus className="w-3.5 h-3.5" /> Add assessment</button>
+            </form>
+          )}
+        </>
+      )}
+    </div>
   );
 }

@@ -1,63 +1,84 @@
 import { useRef, useState } from 'react';
-import { CheckCircle2, FileText, Loader2, Trash2, UploadCloud } from 'lucide-react';
-import { Badge, Card, PageHeader, Toast, useToast } from '../../components/ui.jsx';
-import { documents as seed } from '../../data/mock.js';
+import { CheckCircle2, FileText, Info, Loader2, Trash2, TriangleAlert, UploadCloud } from 'lucide-react';
+import { Badge, Card, PageHeader } from '../../components/ui.jsx';
+import { useSchool } from '../../context/SchoolContext.jsx';
 
-const steps = ['Upload', 'Extract text', 'Split into chunks', 'Create embeddings', 'Ready'];
+const AUDIENCES = [
+  { value: 'parents', label: 'Parents and staff', hint: 'Anyone may be told this: handbook, fees, timetable.' },
+  { value: 'teachers', label: 'Teachers and admins only', hint: 'For staff guidance parents should not see.' },
+  { value: 'staff', label: 'Admins only', hint: 'Internal: salary, discipline, legal.' },
+];
+const size = (b) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
 
+// KNOWLEDGE BASE: the school's own documents. The chatbot (AI phase) answers ONLY from these,
+// and only shows a document to people its audience allows.
 export default function Documents() {
-  const [docs, setDocs] = useState(seed);
+  const { documents, school, uploadDocument, deleteDocument, setDocumentAudience } = useSchool();
+  const [audience, setAudience] = useState('parents');
   const [drag, setDrag] = useState(false);
-  const [toast, show] = useToast();
+  const [busy, setBusy] = useState(false);
   const ref = useRef();
+  const used = documents.length; const max = school?.limits?.documents;
 
-  const addFiles = (files) => {
-    [...files].forEach((f) => {
-      if (!f.name.toLowerCase().endsWith('.pdf')) return show('Only PDF files are supported');
-      const id = 'u' + Date.now() + Math.random();
-      const doc = { id, name: f.name, type: 'Document', size: (f.size / 1024).toFixed(0) + ' KB', date: 'Today', status: 'Processing', chunks: 0 };
-      setDocs((d) => [doc, ...d]);
-      // TODO(backend): POST /api/documents (multipart/form-data via Multer). Server runs pdf-parse → chunks → embeddings → Atlas Vector Search.
-      setTimeout(() => setDocs((d) => d.map((x) => (x.id === id ? { ...x, status: 'Ready', chunks: Math.ceil(f.size / 4000) } : x))), 3000);
-    });
+  const addFiles = async (files) => {
+    setBusy(true);
+    for (const f of [...files]) await uploadDocument(f, audience);
+    setBusy(false);
   };
 
   return (
     <>
-      <PageHeader title="Knowledge base" subtitle="The chatbot answers only from these approved documents." />
+      <PageHeader title="Knowledge base" subtitle="The documents your assistant learns from. It answers only from these, and shows each one only to the audience you choose.">
+        {max != null && <Badge tone={used >= max ? 'red' : 'slate'}>{used} of {max} documents on your plan</Badge>}
+      </PageHeader>
 
-      <div onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
-        onDrop={(e) => { e.preventDefault(); setDrag(false); addFiles(e.dataTransfer.files); }}
-        onClick={() => ref.current.click()}
-        className={`cursor-pointer rounded-2xl border-2 border-dashed p-10 text-center transition ${drag ? 'border-brand-500 bg-brand-50' : 'border-slate-300 bg-white hover:border-brand-400'}`}>
-        <input ref={ref} type="file" accept="application/pdf" multiple hidden onChange={(e) => addFiles(e.target.files)} />
-        <UploadCloud className="mx-auto text-brand-500" size={36} />
-        <p className="mt-3 font-bold">Drop PDFs here or click to browse</p>
-        <p className="mt-1 text-sm text-slate-500">Handbooks, fee policies, timetables, circulars</p>
+      <div className="grid gap-4 md:grid-cols-[1fr_16rem]">
+        <div onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+          onDrop={(e) => { e.preventDefault(); setDrag(false); addFiles(e.dataTransfer.files); }} onClick={() => ref.current.click()}
+          className={`cursor-pointer rounded-2xl border-2 border-dashed p-10 text-center transition ${drag ? 'border-brand-500 bg-brand-50' : 'border-slate-300 bg-white hover:border-brand-400'}`}>
+          <input ref={ref} type="file" accept=".pdf,.txt,.md,application/pdf" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
+          {busy ? <Loader2 className="mx-auto animate-spin text-brand-500" size={36} /> : <UploadCloud className="mx-auto text-brand-500" size={36} />}
+          <p className="mt-3 font-bold">{busy ? 'Reading your document…' : 'Drop PDFs here or click to browse'}</p>
+          <p className="mt-1 text-sm text-slate-500">PDF, TXT or MD · up to 8 MB each · text-based files (not scans)</p>
+        </div>
+        <div className="card p-4">
+          <label className="label" htmlFor="aud">Who may be told this?</label>
+          <select id="aud" className="input" value={audience} onChange={(e) => setAudience(e.target.value)}>
+            {AUDIENCES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
+          </select>
+          <p className="mt-2 text-xs leading-relaxed text-slate-500">{AUDIENCES.find((a) => a.value === audience).hint} Applies to the files you upload next; you can change it later.</p>
+        </div>
       </div>
 
-      <ol className="my-6 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-slate-500">
-        {steps.map((s, i) => <li key={s} className="flex items-center gap-2"><span className="grid h-5 w-5 place-items-center rounded-full bg-brand-100 text-[10px] text-brand-700">{i + 1}</span>{s}{i < steps.length - 1 && <span className="text-slate-300">→</span>}</li>)}
-      </ol>
+      <p className="my-5 flex items-start gap-2 rounded-xl bg-slate-100 px-4 py-3 text-xs leading-relaxed text-slate-600">
+        <Info size={15} className="mt-0.5 shrink-0" />
+        <span>Each upload is read, split into small passages and stored for your school only. “Ready” means the text was read successfully. Searching those passages with AI is switched on in the next build phase.</span>
+      </p>
 
       <Card pad={false}>
-        <ul className="divide-y divide-slate-100">
-          {docs.map((d) => (
-            <li key={d.id} className="flex items-center gap-4 px-5 py-4">
-              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-red-50 text-red-500"><FileText size={20} /></div>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold">{d.name}</p>
-                <p className="text-xs text-slate-500">{d.type} · {d.size} · {d.date}{d.chunks ? ` · ${d.chunks} chunks` : ''}</p>
-              </div>
-              {d.status === 'Ready'
-                ? <Badge tone="green"><CheckCircle2 size={12} /> Ready</Badge>
-                : <Badge tone="amber"><Loader2 size={12} className="animate-spin" /> Processing</Badge>}
-              <button onClick={() => { setDocs(docs.filter((x) => x.id !== d.id)); show('Document removed'); }} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Delete"><Trash2 size={17} /></button>
-            </li>
-          ))}
-        </ul>
+        {documents.length === 0 ? <p className="py-12 text-center text-sm text-slate-400">No documents yet. Upload your handbook and fee policy to begin.</p> : (
+          <ul className="divide-y divide-slate-100">
+            {documents.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
+                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-red-50 text-red-500"><FileText size={20} /></div>
+                <div className="min-w-0 flex-1 basis-56">
+                  <p className="truncate text-sm font-semibold">{d.title}</p>
+                  <p className="text-xs text-slate-500">{d.filename} · {size(d.size)}{d.status === 'ready' ? ` · ${d.pages} page${d.pages === 1 ? '' : 's'} · ${d.chunks} passages` : ''}</p>
+                  {d.status === 'failed' && <p className="mt-0.5 flex items-center gap-1 text-xs text-red-600"><TriangleAlert size={12} /> {d.error}</p>}
+                </div>
+                <select aria-label={`Audience for ${d.title}`} className="input !w-auto !py-1.5 text-xs" value={d.audience} onChange={(e) => setDocumentAudience(d.id, e.target.value)}>
+                  {AUDIENCES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
+                </select>
+                {d.status === 'ready' ? <Badge tone="green"><CheckCircle2 size={12} /> Ready</Badge>
+                  : d.status === 'failed' ? <Badge tone="red">Failed</Badge>
+                  : <Badge tone="amber"><Loader2 size={12} className="animate-spin" /> Processing</Badge>}
+                <button onClick={() => { if (window.confirm(`Delete “${d.title}”? The assistant will forget it.`)) deleteDocument(d.id); }}
+                  className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={`Delete ${d.title}`}><Trash2 size={17} /></button>
+              </li>
+            ))}
+          </ul>
+        )}
       </Card>
-      <Toast msg={toast} />
     </>
   );
 }

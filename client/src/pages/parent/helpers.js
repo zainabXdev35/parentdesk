@@ -1,8 +1,8 @@
-import { TODAY } from '../../data/mock.js';
+import { MONTH, TODAY, YEAR } from '../../config.js';
 
 // Month grid for a student, built from the shared attendance history that teachers write.
 // P present · A absent · L late · W weekend · F future · N today, not marked yet
-export const YEAR = 2026, MONTH = 10;
+export { YEAR, MONTH };
 export function monthDays(student) {
   const total = new Date(YEAR, MONTH + 1, 0).getDate();
   return Array.from({ length: total }, (_, i) => {

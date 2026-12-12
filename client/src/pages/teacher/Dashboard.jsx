@@ -28,6 +28,10 @@ import {
 import { useSchool } from '../../context/SchoolContext.jsx';
 import { useTeacherUI } from '../../context/TeacherUI.jsx';
 import { TODAY_LABEL } from '../../data/mock.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+
+const BAR_COLORS = ['bg-[#10708e] hover:bg-[#0d5c75]', 'bg-[#0fb594] hover:bg-[#0c9a7e]', 'bg-[#6c7cf5] hover:bg-[#5869e8]', 'bg-[#e0a03a] hover:bg-[#c98a28]'];
+const DOT_COLORS = ['bg-[#10708e]', 'bg-[#0fb594]', 'bg-[#6c7cf5]', 'bg-[#e0a03a]'];
 
 // Nav ids from the original single-file module map to real routes now.
 const useGo = () => {
@@ -37,6 +41,7 @@ const useGo = () => {
 
 export default function TeacherDashboard() {
   const setActiveNav = useGo();
+  const { user } = useAuth();
   const { summary, classes: classesData } = useSchool();
   const { setSelectedClassId, setFlaggedOnly: setFlaggedOnlyFilter, setStudentModal: setSelectedStudentModal } = useTeacherUI();
   const [hoveredBarGroup, setHoveredBarGroup] = useState(null);
@@ -44,7 +49,7 @@ export default function TeacherDashboard() {
             <div className="space-y-6">
               <div>
                 <h2 className="text-[22px] font-bold text-[#132a38] tracking-tight">
-                  Good day, Ayesha
+                  Good day, {user.name.split(' ')[0]}
                 </h2>
                 <p className="text-[13px] text-[#6a8190] mt-0.5">
                   Here is what needs your attention today.
@@ -122,13 +127,13 @@ export default function TeacherDashboard() {
                 </div>
               </div>
 
-              {/* Middle Split Row: Class average by assessment + Today */}
+              {/* Middle Split Row: Class average by subject + Today */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 {/* Left 8 Cols: Grouped Bar Chart */}
                 <div className="lg:col-span-8 bg-white rounded-2xl border border-[#e3edf2] p-6 shadow-[0_1px_2px_rgba(16,42,56,0.03)] flex flex-col justify-between">
                   <div>
                     <h3 className="text-[15px] font-bold text-[#132a38]">
-                      Class average by assessment
+                      Class average by subject
                     </h3>
                     <p className="text-[12px] text-[#7a909e] mt-0.5">
                       Percentage score, all your classes
@@ -158,15 +163,11 @@ export default function TeacherDashboard() {
                         ))}
 
                         {/* Grouped Bars */}
-                        <div className="absolute inset-x-0 top-0 bottom-6 grid grid-cols-2 gap-6 px-4 sm:px-10">
-                          {['quiz1', 'midterm'].map((metricKey) => {
-                            const label = metricKey === 'quiz1' ? 'Quiz 1' : 'Midterm';
-                            const barColors = {
-                              'Class 8-A': 'bg-[#10708e] hover:bg-[#0d5c75]',
-                              'Class 9-B': 'bg-[#0fb594] hover:bg-[#0c9a7e]',
-                              'Class 10-A': 'bg-[#6c7cf5] hover:bg-[#5869e8]'
-                            };
-
+                        <div style={{ gridTemplateColumns: `repeat(${Math.max(summary.subjectNames.length, 1)}, minmax(0, 1fr))` }}
+                          className="absolute inset-x-0 top-0 bottom-6 grid gap-6 px-4 sm:px-10">
+                          {summary.subjectNames.map((metricKey) => {
+                            const label = metricKey;
+                            
                             return (
                               <div
                                 key={metricKey}
@@ -178,18 +179,18 @@ export default function TeacherDashboard() {
                                   <div className="absolute -top-9 z-10 bg-[#0c2938] text-white text-[11px] px-2.5 py-1 rounded-lg shadow-md whitespace-nowrap">
                                     {label}:{' '}
                                     {summary.classAverages
-                                      .map((c) => `${c.id.replace('Class ', '')} (${c[metricKey]}%)`)
+                                      .map((c) => `${c.id.replace('Class ', '')} (${c.subjects[metricKey] ?? '—'}%)`)
                                       .join(' · ')}
                                   </div>
                                 )}
                                 {summary.classAverages.map((clsAvg) => (
                                   <div
                                     key={clsAvg.id}
-                                    style={{ height: `${clsAvg[metricKey]}%` }}
+                                    style={{ height: `${clsAvg.subjects[metricKey] ?? 0}%` }}
                                     className={`w-10 sm:w-14 rounded-t-md transition-all duration-300 ${
-                                      barColors[clsAvg.id]
+                                      BAR_COLORS[summary.classAverages.findIndex((c) => c.id === clsAvg.id) % BAR_COLORS.length]
                                     }`}
-                                    title={`${clsAvg.id} ${label}: ${clsAvg[metricKey]}%`}
+                                    title={`${clsAvg.id} ${label}: ${clsAvg.subjects[metricKey] ?? '—'}%`}
                                   />
                                 ))}
                               </div>
@@ -198,27 +199,21 @@ export default function TeacherDashboard() {
                         </div>
 
                         {/* X-axis labels */}
-                        <div className="absolute inset-x-0 bottom-0 grid grid-cols-2 px-4 sm:px-10 text-center text-[12px] text-[#5c7382] font-medium">
-                          <span>Quiz 1</span>
-                          <span>Midterm</span>
+                        <div style={{ gridTemplateColumns: `repeat(${Math.max(summary.subjectNames.length, 1)}, minmax(0, 1fr))` }}
+                          className="absolute inset-x-0 bottom-0 grid px-4 sm:px-10 text-center text-[12px] text-[#5c7382] font-medium">
+                          {summary.subjectNames.map((n) => <span key={n}>{n}</span>)}
                         </div>
                       </div>
                     </div>
 
                     {/* Legend */}
                     <div className="mt-4 flex items-center justify-center gap-6 text-[12px] text-[#5c7382]">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-[#10708e]" />
-                        <span>Class 8-A</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-[#0fb594]" />
-                        <span>Class 9-B</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-[#6c7cf5]" />
-                        <span>Class 10-A</span>
-                      </div>
+                      {summary.classAverages.map((c, i) => (
+                        <div key={c.id} className="flex items-center gap-2">
+                          <span className={`w-2.5 h-2.5 rounded-full ${DOT_COLORS[i % DOT_COLORS.length]}`} />
+                          <span>{c.id}</span>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 </div>
@@ -314,7 +309,7 @@ export default function TeacherDashboard() {
                             {st.name}
                           </p>
                           <p className="text-[11.5px] text-[#718796] mt-0.5 truncate">
-                            {st.classId} · {st.absences} absences · {st.avg}% avg
+                            {st.classId} · {st.absences} absences · {st.avg == null ? '—' : `${st.avg}%`} avg
                           </p>
                         </div>
                       </div>

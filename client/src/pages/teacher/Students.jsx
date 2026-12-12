@@ -126,7 +126,7 @@ export default function TeacherStudents() {
                           {st.classId} · Roll {st.roll} · {st.parent}
                         </p>
                         <p className="text-[11.5px] text-[#5c7382] mt-1">
-                          {st.absences} absences · <strong>{st.avg}% avg</strong>
+                          {st.absences} absences · <strong>{st.avg == null ? '—' : `${st.avg}%`} avg</strong>
                         </p>
                       </div>
                     </div>

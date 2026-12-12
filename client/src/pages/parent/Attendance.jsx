@@ -2,6 +2,7 @@ import { Card, PageHeader, StatCard } from '../../components/ui.jsx';
 import { CalendarCheck, UserX, Clock } from 'lucide-react';
 import { useChild } from '../../context/SchoolContext.jsx';
 import { MONTH, YEAR, attStats, monthDays } from './helpers.js';
+import { MONTH_LABEL } from '../../config.js';
 
 const cell = {
   P: 'bg-brand-50 text-brand-700 border-brand-200', A: 'bg-red-50 text-red-700 border-red-200 font-bold',
@@ -17,7 +18,7 @@ export default function Attendance() {
 
   return (
     <>
-      <PageHeader title="Attendance" subtitle={`${child.name} · {child.classId} · November 2026`} />
+      <PageHeader title="Attendance" subtitle={`${child.name} · ${child.classId} · ${MONTH_LABEL}`} />
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard label="Attendance rate" value={`${st.pct}%`} hint={`${st.p} days present`} icon={CalendarCheck} />
         <StatCard label="Absent" value={st.a} hint={st.a >= 3 ? 'Flagged to administration' : 'Days this month'} icon={UserX} tone={st.a >= 3 ? 'red' : 'amber'} />

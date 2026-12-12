@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Bot, BellRing, ShieldCheck, School, ShieldHalf, UsersRound, BookOpen } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
+import { LIVE } from '../config.js';
 import { useSchool } from '../context/SchoolContext.jsx';
 
 const features = [
@@ -17,10 +19,13 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
-  const submit = (e) => {
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
     e.preventDefault();
-    if (!email.trim() || password.length < 4) return setError('Enter your email and a password of at least 4 characters.');
-    login(role);
+    if (!email.trim() || password.length < (LIVE ? 1 : 4)) return setError(LIVE ? 'Enter your email and password.' : 'Enter your email and a password of at least 4 characters.');
+    setBusy(true); setError('');
+    try { await login(LIVE ? { email: email.trim(), password } : role); }
+    catch (err) { setError(err.message); setBusy(false); }
   };
 
   return (
@@ -52,14 +57,14 @@ export default function Login() {
           <h1 className="text-3xl font-extrabold">Welcome back</h1>
           <p className="mt-2 text-sm text-slate-500">Sign in to continue to your portal.</p>
 
-          <div className="mt-8 grid grid-cols-3 gap-3">
+          {!LIVE && <div className="mt-8 grid grid-cols-3 gap-3">
             {[{ v: 'admin', l: 'Admin', i: ShieldHalf }, { v: 'teacher', l: 'Teacher', i: BookOpen }, { v: 'parent', l: 'Parent', i: UsersRound }].map(({ v, l, i: Icon }) => (
               <button type="button" key={v} onClick={() => setRole(v)}
                 className={`flex flex-col items-center gap-2 rounded-2xl border-2 p-4 text-sm font-bold transition ${role === v ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-slate-200 text-slate-500 hover:border-slate-300'}`}>
                 <Icon size={22} />{l}
               </button>
             ))}
-          </div>
+          </div>}
 
           <div className="mt-6 space-y-4">
             <div><label className="label" htmlFor="email">Email</label>
@@ -68,9 +73,13 @@ export default function Login() {
               <input id="pw" className="input" type="password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} /></div>
           </div>
           {error && <p className="mt-3 text-sm font-medium text-red-600">{error}</p>}
-          <button className="btn-primary mt-6 w-full !py-3" type="submit">Sign in as {{ admin: 'Administrator', teacher: 'Teacher', parent: 'Parent' }[role]}</button>
-          <p className="mt-4 text-center text-xs text-slate-400">Demo mode: any email and password (4+ characters) works.</p>
-          <button type="button" onClick={() => { resetData(); setError(''); }} className="mx-auto mt-2 block text-xs font-semibold text-brand-600 hover:underline">Reset demo data</button>
+          <button className="btn-primary mt-6 w-full !py-3" type="submit" disabled={busy}>{busy ? 'Signing in…' : LIVE ? 'Sign in' : `Sign in as ${{ admin: 'Administrator', teacher: 'Teacher', parent: 'Parent' }[role]}`}</button>
+          {LIVE ? (
+            <p className="mt-5 text-center text-sm text-slate-500">New school? <Link to="/register" className="font-semibold text-brand-600 hover:underline">Register it here</Link></p>
+          ) : (<>
+            <p className="mt-4 text-center text-xs text-slate-400">Demo mode: any email and password (4+ characters) works.</p>
+            <button type="button" onClick={() => { resetData(); setError(''); }} className="mx-auto mt-2 block text-xs font-semibold text-brand-600 hover:underline">Reset demo data</button>
+          </>)}
         </form>
       </div>
     </div>

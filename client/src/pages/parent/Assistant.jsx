@@ -25,10 +25,10 @@ export default function Assistant() {
   const send = (q) => {
     const text = (q ?? input).trim(); if (!text || busy) return;
     setMsgs((m) => [...m, { from: 'me', text }]); setInput(''); setBusy(true);
-    setTimeout(() => {
+    setTimeout(async () => {
       const r = ask(text);
       // Unanswered → escalate: creates a ticket in the shared store, visible to the admin.
-      const ticket = r ? null : addTicket({ studentId: child.id, parent: child.parent, child: child.name, question: text, note: 'No matching approved document found.' });
+      const ticket = r ? null : await addTicket({ studentId: child.id, parent: child.parent, child: child.name, question: text, note: 'No matching approved document found.' });
       setMsgs((m) => [...m, r ? { from: 'bot', text: r.answer, source: r.source }
         : { from: 'bot', ticket, text: "I couldn't find a reliable answer in the approved school documents, so I've passed your question to the school office. They will reply to you soon." }]);
       setBusy(false);

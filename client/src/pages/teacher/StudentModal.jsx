@@ -72,15 +72,15 @@ export default function TeacherStudentModal() {
 
             <div className="grid grid-cols-3 gap-2.5 text-center">
               <div className="rounded-xl bg-[#f4f8fa] p-3">
-                <p className="text-[11px] text-[#718796]">Quiz 1</p>
+                <p className="text-[11px] text-[#718796]">Average</p>
                 <p className="text-[16px] font-bold text-[#132a38] mt-0.5">
-                  {selectedStudentModal.quiz1}%
+                  {selectedStudentModal.avg == null ? '—' : `${selectedStudentModal.avg}%`}
                 </p>
               </div>
               <div className="rounded-xl bg-[#f4f8fa] p-3">
-                <p className="text-[11px] text-[#718796]">Midterm</p>
+                <p className="text-[11px] text-[#718796]">Scores entered</p>
                 <p className="text-[16px] font-bold text-[#132a38] mt-0.5">
-                  {selectedStudentModal.midterm}%
+                  {Object.keys(selectedStudentModal.scores || {}).length}
                 </p>
               </div>
               <div className="rounded-xl bg-[#f4f8fa] p-3">

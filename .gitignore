@@ -1,15 +1,3 @@
-
-# Dependencies
-node_modules/
-
-# Environment variables
+node_modules
+dist
 .env
-.env.*
-!.env.example
-
-# Build output
-dist/
-
-# OS files
-.DS_Store
-Thumbs.db

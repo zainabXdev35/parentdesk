@@ -1,14 +1,16 @@
 import { useMemo, useRef, useState } from 'react';
 import { Plus, Search, Upload } from 'lucide-react';
 import { Badge, Card, Empty, Modal, PageHeader, Toast, useToast } from '../../components/ui.jsx';
+import Credentials from '../../components/Credentials.jsx';
 import { useSchool } from '../../context/SchoolContext.jsx';
-import { TODAY } from '../../data/mock.js';
+import { LIVE, MONTH, TODAY, YEAR } from '../../config.js';
+import { fmtPct } from '../../utils/scoring.js';
 
 // attendance % from the shared attendance history (weekdays up to today, unmarked past days = present)
 function attPct(s) {
   let p = 0, tot = 0;
   for (let d = 1; d <= TODAY; d++) {
-    const dow = new Date(2026, 10, d).getDay();
+    const dow = new Date(YEAR, MONTH, d).getDay();
     if (dow === 0 || dow === 6) continue;
     const c = s.history?.[d];
     if (d === TODAY && !c) continue;
@@ -19,34 +21,44 @@ function attPct(s) {
 
 export default function Students() {
   const { allStudents, classes, addStudent, importStudents } = useSchool();
+  const blank = { name: '', classId: classes[0]?.id ?? '', parent: '', phone: '', email: '' };
   const [q, setQ] = useState('');
   const [cls, setCls] = useState('all');
   const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState({ name: '', classId: classes[0].id, parent: '', phone: '' });
+  const [form, setForm] = useState(blank);
+  const [creds, setCreds] = useState(null);
   const [toast, show] = useToast();
   const fileRef = useRef();
 
   const list = useMemo(() => allStudents.filter((s) =>
     (cls === 'all' || s.classId === cls) && (s.name + s.parent).toLowerCase().includes(q.toLowerCase())), [allStudents, q, cls]);
 
-  const add = (e) => {
+  const add = async (e) => {
     e.preventDefault();
-    // TODO(backend): POST /api/students
-    addStudent(form);
-    setAdding(false); setForm({ name: '', classId: classes[0].id, parent: '', phone: '' }); show('Student added. Teacher and parent views updated.');
+    const r = await addStudent(form);
+    if (!r) return;
+    setAdding(false); setForm(blank);
+    show('Student added. Teacher and parent views updated.');
+    if (r.credentials?.length) setCreds(r.credentials);
   };
 
-  // Client-side CSV preview. Expected header: name,class,parent,phone  (class e.g. "Class 8-A")
+  // LIVE: the CSV file goes to the server. DEMO: parsed here. Columns: name, class, parent, phone, email
   const importCsv = async (e) => {
-    const file = e.target.files[0]; if (!file) return;
-    const [head, ...lines] = (await file.text()).trim().split(/\r?\n/);
-    const cols = head.split(',').map((c) => c.trim().toLowerCase());
-    const rows = lines.filter(Boolean).map((l) => {
-      const v = l.split(',').map((x) => x.trim()); const g = (k) => v[cols.indexOf(k)] ?? '';
-      return { name: g('name'), classId: g('class'), parent: g('parent'), phone: g('phone') };
-    });
-    const { added, skipped } = importStudents(rows);
-    show(`Imported ${added} students${skipped ? `, skipped ${skipped} (unknown class)` : ''}`); e.target.value = '';
+    const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+    let rows = file;
+    if (!LIVE) {
+      const [head, ...lines] = (await file.text()).trim().split(/\r?\n/);
+      const cols = head.split(',').map((c) => c.trim().toLowerCase());
+      rows = lines.filter(Boolean).map((l) => {
+        const v = l.split(',').map((x) => x.trim()); const g = (k) => v[cols.indexOf(k)] ?? '';
+        return { name: g('name'), classId: g('class'), parent: g('parent'), phone: g('phone'), email: g('email') };
+      });
+    }
+    const r = await importStudents(rows);
+    if (!r) return;
+    show(`Imported ${r.added} students${r.skipped ? `, skipped ${r.skipped}` : ''}`);
+    if (r.errors?.length) show(`Skipped: ${r.errors.slice(0, 2).map((x) => `row ${x.row}: ${x.message}`).join(' · ')}`);
+    if (r.credentials?.length) setCreds(r.credentials);
   };
 
   return (
@@ -82,11 +94,11 @@ export default function Students() {
                   <td className="td text-slate-500">{s.phone}</td>
                   <td className="td">{s.absences >= 3 ? <Badge tone="red">{s.absences} · flagged</Badge> : s.absences}</td>
                   <td className="td"><Badge tone={a >= 90 ? 'green' : a >= 80 ? 'amber' : 'red'}>{a}%</Badge></td>
-                  <td className="td text-slate-500">{s.quiz1 || s.midterm ? `${s.avg}%` : '—'}</td>
+                  <td className="td text-slate-500">{fmtPct(s.avg)}</td>
                 </tr>); })}
             </tbody>
           </table>
-          {!list.length && <Empty text="No students match your search." />}
+          {!list.length && <Empty text={allStudents.length ? 'No students match your search.' : 'No students yet. Add one, or import a CSV (columns: name, class, parent, phone, email).'} />}
         </div>
       </Card>
 
@@ -96,14 +108,17 @@ export default function Students() {
             <div><label className="label">Full name</label><input required className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
             <div className="grid grid-cols-2 gap-4">
               <div><label className="label">Class</label>
-                <select className="input" value={form.classId} onChange={(e) => setForm({ ...form, classId: e.target.value })}>{classes.map((c) => <option key={c.id}>{c.id}</option>)}</select></div>
-              <div><label className="label">Parent phone</label><input required className="input" placeholder="+92 3xx xxxxxxx" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
+                <input required list="class-options" className="input" placeholder="e.g. 8-A" value={form.classId} onChange={(e) => setForm({ ...form, classId: e.target.value })} />
+                <datalist id="class-options">{classes.map((c) => <option key={c.id} value={c.id} />)}</datalist></div>
+              <div><label className="label">Parent phone</label><input className="input" placeholder="+92 3xx xxxxxxx" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
             </div>
             <div><label className="label">Parent / guardian</label><input required className="input" value={form.parent} onChange={(e) => setForm({ ...form, parent: e.target.value })} /></div>
+            {LIVE && <div><label className="label">Parent email (creates their login)</label><input type="email" className="input" placeholder="parent@example.com" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>}
             <div className="flex justify-end gap-2 pt-2"><button type="button" className="btn-ghost" onClick={() => setAdding(false)}>Cancel</button><button className="btn-primary">Save student</button></div>
           </form>
         </Modal>
       )}
+      {creds && <Credentials items={creds} title="Parent accounts created" onClose={() => setCreds(null)} />}
       <Toast msg={toast} />
     </>
   );

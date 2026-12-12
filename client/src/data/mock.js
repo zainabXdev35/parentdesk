@@ -7,10 +7,9 @@
 export const pkr = (n) => 'PKR ' + Number(n).toLocaleString('en-US');
 
 export const SCHOOL = 'Bright Future School, Lahore';
-export const TODAY = 23;                         // demo "today" (day of November 2026)
-export const TODAY_LABEL = 'Monday, 23 November 2026';
+import { TODAY, TODAY_LABEL } from '../config.js';   // demo mode freezes "today" at 23 Nov 2026; live mode uses the real date
+export { TODAY, TODAY_LABEL };
 export const TEACHER = { name: 'Ayesha Khan', subject: 'Mathematics' };
-export const avgOf = (s) => Math.round((s.quiz1 + s.midterm) / 2);
 
 const INITIAL_CLASSES_RAW = [
   {
@@ -438,16 +437,40 @@ function seedHistory(s, submitted) {
 
 // Link students to parent accounts. Eman (9B-7) is re-labelled as Zoya's sibling so the
 // demo parent login (Mr. Tariq Malik) has two children in two different classes.
-const classesSeed = INITIAL_CLASSES_RAW.map((c) => ({
-  ...c,
-  students: c.students.map((s0) => {
-    const s = s0.id === '9B-7'
-      ? { ...s0, name: 'Eman Malik', initials: 'EM', parent: 'Mr. Tariq Malik', phone: '+92 321 8451209' }
-      : s0;
-    const parentId = s.id === '8A-2' || s.id === '9B-7' ? 'p-malik' : 'p-' + s.id;
-    return { ...s, parentId, draftVariant: 0, history: seedHistory(s, c.submittedToday) };
-  }),
-}));
+// Subjects every demo class has. (Live mode: the school's admin defines these in Setup.)
+const SUBJECT_PLAN = [
+  { name: 'Mathematics', teacher: 'Ayesha Khan', tests: [['Quiz 1', 20], ['Midterm', 50]] },
+  { name: 'English', teacher: 'Hassan Raza', tests: [['Quiz 1', 10], ['Midterm', 50]] },
+  { name: 'Science', teacher: 'Hassan Raza', tests: [['Lab report', 25], ['Midterm', 50]] },
+];
+const hash = (str) => [...str].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
+
+const classesSeed = INITIAL_CLASSES_RAW.map((c) => {
+  const subjects = SUBJECT_PLAN.map((p) => ({
+    id: `${c.id}|${p.name}`, name: p.name, classSubjectId: `${c.id}|${p.name}`, teacher: p.teacher, canEdit: false,
+    assessments: p.tests.map(([name, max], i) => ({ id: `${c.id}|${p.name}|${i}`, name, max, weight: 1, classAvg: null })),
+  }));
+  return {
+    ...c,
+    teachers: ['Ayesha Khan', 'Hassan Raza'],
+    subjects,
+    students: c.students.map((s0) => {
+      const s = s0.id === '9B-7'
+        ? { ...s0, name: 'Eman Malik', initials: 'EM', parent: 'Mr. Tariq Malik', phone: '+92 321 8451209' }
+        : s0;
+      const parentId = s.id === '8A-2' || s.id === '9B-7' ? 'p-malik' : 'p-' + s.id;
+      // Marks from the original teacher module (out of 100) become scores for the Mathematics assessments;
+      // English and Science get stable made-up scores so every subject has data.
+      const scores = {};
+      subjects.forEach((sub, si) => sub.assessments.forEach((a, ai) => {
+        if (si === 0) scores[a.id] = Math.round(((ai === 0 ? s.quiz1 : s.midterm) / 100) * a.max);
+        else scores[a.id] = Math.round(((46 + (hash(`${s.id}${sub.name}${ai}`) % 50)) / 100) * a.max);
+      }));
+      const { quiz1, midterm, ...rest } = s; // eslint-disable-line no-unused-vars
+      return { ...rest, parentId, draftVariant: 0, scores, history: seedHistory(s, c.submittedToday) };
+    }),
+  };
+});
 
 const flat = classesSeed.flatMap((c) => c.students.map((s) => ({ ...s, classId: c.id })));
 const FEE = { 'Class 8-A': 20000, 'Class 9-B': 21500, 'Class 10-A': 23000 };
@@ -501,7 +524,15 @@ const auditSeed = [
 ];
 
 // Fresh deep copy of everything the shared store manages.
+const documentsSeed = [
+  { id: 'd1', title: 'Student Handbook 2026', filename: 'Student Handbook 2026.pdf', size: 2400000, audience: 'parents', status: 'ready', error: '', pages: 24, chunks: 148, indexed: false },
+  { id: 'd2', title: 'Fee Policy and Late Charges', filename: 'Fee Policy.pdf', size: 420000, audience: 'parents', status: 'ready', error: '', pages: 4, chunks: 22, indexed: false },
+  { id: 'd3', title: 'Winter Timetable 2026', filename: 'Winter Timetable.pdf', size: 310000, audience: 'parents', status: 'ready', error: '', pages: 2, chunks: 18, indexed: false },
+  { id: 'd4', title: 'Staff Salary and Disciplinary Policy', filename: 'Staff Policy.pdf', size: 190000, audience: 'staff', status: 'ready', error: '', pages: 3, chunks: 12, indexed: false },
+];
+
 export const makeInitialData = () => structuredClone({
+  school: { name: SCHOOL, plan: 'standard', status: 'active', trialEndsAt: null }, documents: documentsSeed,
   classes: classesSeed, invoices: invoicesSeed, reminders: remindersSeed, tickets: ticketsSeed,
   notifications: notificationsSeed, audit: auditSeed, automationLogs: INITIAL_AUTOMATION_LOGS,
 });
@@ -515,13 +546,6 @@ export const feeTrend = [
 export const attTrend = [
   { w: 'Wk 1', pct: 94 }, { w: 'Wk 2', pct: 92 }, { w: 'Wk 3', pct: 95 }, { w: 'Wk 4', pct: 91 },
   { w: 'Wk 5', pct: 93 }, { w: 'Wk 6', pct: 90 }, { w: 'Wk 7', pct: 94 },
-];
-
-export const documents = [
-  { id: 'd1', name: 'Student Handbook 2026.pdf', type: 'Handbook', size: '2.4 MB', date: '03 Aug 2026', status: 'Ready', chunks: 148 },
-  { id: 'd2', name: 'Fee Policy & Late Charges.pdf', type: 'Policy', size: '420 KB', date: '03 Aug 2026', status: 'Ready', chunks: 22 },
-  { id: 'd3', name: 'Winter Timetable 2026.pdf', type: 'Timetable', size: '310 KB', date: '28 Oct 2026', status: 'Ready', chunks: 18 },
-  { id: 'd4', name: 'Annual Calendar 2026-27.pdf', type: 'Calendar', size: '1.1 MB', date: '15 Aug 2026', status: 'Ready', chunks: 41 },
 ];
 
 // Very small stand-in for the RAG pipeline so the chat UI can be demoed.

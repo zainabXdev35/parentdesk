@@ -3,6 +3,11 @@
 Stack (from the proposal): React + Vite · Tailwind CSS · React Router · Recharts.
 (`lucide-react` is added for icons only.)
 
+## Two modes
+- **Demo mode** (default): sample data in the browser. Nothing else needed.
+- **Live mode**: create `.env` with `VITE_API_URL=http://localhost:5000/api` (see `.env.example`). The app then logs in
+  against the real backend (`/server`), loads data from MongoDB, and every action is saved. New schools can register at `/register`.
+
 ## Run
 ```bash
 npm install
@@ -14,23 +19,26 @@ Demo login: pick **Admin**, **Teacher** or **Parent**, any email + a 4+ characte
 ## Routes
 | Role | Path | Page |
 |---|---|---|
-| – | `/login` | Role-based sign in |
+| – | `/` | Interactive landing page (chat demo, one-tap absence scene, savings calculator, plans) |
+| – | `/login`, `/register` | Sign in; register a school (needs an invite code in live mode) |
+| Platform owner | `/platform` | All schools, plans, suspend/reinstate, invite codes (live mode only) |
 | Admin | `/admin` | Dashboard (KPIs, fee + attendance charts, flagged students) |
 | Admin | `/admin/students` | Search, filter, add, CSV import |
 | Admin | `/admin/fees` | Invoices, status tabs, mark paid |
 | Admin | `/admin/reminders` | Approve / edit / reject AI-drafted reminders |
-| Admin | `/admin/documents` | PDF upload for the RAG knowledge base |
+| Admin | `/admin/documents` | Knowledge Base: upload PDF/TXT/MD, choose who may be told what, delete |
+| Admin | `/admin/setup` | Plan usage, teachers, classes, **subjects and who teaches them**, assessments, invoices |
 | Admin | `/admin/tickets` | Escalated chatbot questions + reply |
 | Admin | `/admin/audit` | Audit log |
 | Teacher | `/teacher` | Dashboard (class averages, flagged students, today's attendance status) |
 | Teacher | `/teacher/attendance` | Mark Present/Absent/Late per class, submit (triggers parent alerts) |
-| Teacher | `/teacher/marks` | Edit Quiz 1 / Midterm, save, draft AI comments |
+| Teacher | `/teacher/marks` | Pick class → subject → grid of assessments; only your own subjects are editable |
 | Teacher | `/teacher/comments` | Review, edit, regenerate, approve or reject AI comments |
 | Teacher | `/teacher/students` | Searchable roster, student detail modal |
 | Parent | `/parent` | Child overview + alerts |
 | Parent | `/parent/attendance` | Monthly calendar |
 | Parent | `/parent/fees` | Invoices and status |
-| Parent | `/parent/progress` | Marks chart, result sheet, teacher comments |
+| Parent | `/parent/progress` | Each subject against the class average, every assessment, approved teacher comment |
 | Parent | `/parent/assistant` | RAG chatbot UI with sources + ticket fallback |
 | Parent | `/parent/notifications` | WhatsApp/SMS/email history |
 

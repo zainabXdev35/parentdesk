@@ -3,11 +3,13 @@ import { CheckCircle2 } from 'lucide-react';
 import { Card, FeeBadge, PageHeader, StatCard, Tabs, Toast, useToast } from '../../components/ui.jsx';
 import { Wallet, Clock, AlertTriangle } from 'lucide-react';
 import { pkr } from '../../data/mock.js';
+import { TERM } from '../../config.js';
 import { useSchool } from '../../context/SchoolContext.jsx';
 
 export default function Fees() {
   const { invoices, allStudents, markInvoicePaid } = useSchool();
-  const rows = invoices.filter((i) => i.term === 'November 2026');
+  const current = invoices.filter((i) => i.term === TERM);
+  const rows = current.length ? current : invoices; // no invoices for this month yet → show everything
   const [tab, setTab] = useState('all');
   const [toast, show] = useToast();
   const name = (id) => allStudents.find((s) => s.id === id);
@@ -22,7 +24,7 @@ export default function Fees() {
 
   return (
     <>
-      <PageHeader title="Fee management" subtitle="November 2026 · tuition invoices" />
+      <PageHeader title="Fee management" subtitle={`${current.length ? TERM : 'All terms'} · tuition invoices`} />
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard label="Collected" value={pkr(sum('paid'))} icon={Wallet} />
         <StatCard label="Pending" value={pkr(sum('pending'))} icon={Clock} tone="amber" />
