@@ -17,6 +17,8 @@ const AdminDocuments = lazy(() => import('./pages/admin/Documents.jsx'));
 const AdminTickets = lazy(() => import('./pages/admin/Tickets.jsx'));
 const PlatformSchools = lazy(() => import('./pages/platform/Schools.jsx'));
 const AdminSetup = lazy(() => import('./pages/admin/Setup.jsx'));
+const AdminAssistant = lazy(() => import('./pages/admin/Assistant.jsx'));
+const AdminConversations = lazy(() => import('./pages/admin/Conversations.jsx'));
 const AdminAudit = lazy(() => import('./pages/admin/AuditLog.jsx'));
 const TeacherDashboard = lazy(() => import('./pages/teacher/Dashboard.jsx'));
 const TeacherAttendance = lazy(() => import('./pages/teacher/Attendance.jsx'));
@@ -62,7 +64,8 @@ export default function App() {
           <Route path="fees" element={<AdminFees />} />
           <Route path="reminders" element={<AdminReminders />} />
           <Route path="documents" element={<AdminDocuments />} />
-          <Route path="tickets" element={<AdminTickets />} />
+          <Route path="tickets" element={LIVE ? <AdminConversations /> : <AdminTickets />} />
+          <Route path="assistant" element={<AdminAssistant />} />
           <Route path="setup" element={<AdminSetup />} />
           <Route path="audit" element={<AdminAudit />} />
         </Route>

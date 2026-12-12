@@ -1,72 +1,37 @@
-import { useEffect, useRef, useState } from 'react';
-import { Bot, FileText, LifeBuoy, Send, User } from 'lucide-react';
-import { useChild, useSchool } from '../../context/SchoolContext.jsx';
-import { knowledge } from '../../data/mock.js';
+import { useEffect } from 'react';
+import { Bot, MessageCircle, ShieldCheck, UserRound } from 'lucide-react';
+import { Card, PageHeader } from '../../components/ui.jsx';
+import { openChat } from '../../components/ChatWidget.jsx';
+import { LIVE } from '../../config.js';
+import { useSchool } from '../../context/SchoolContext.jsx';
+import DemoAssistant from './DemoAssistant.jsx';
 
-const suggestions = ['Fee kab due hai?', 'What are the school timings?', 'When do winter vacations start?', 'Uniform policy?'];
-
-// TODO(backend): replace with POST /api/chat { question } → { answer, sources[], confidence }.
-// The server runs the RAG pipeline (embed → Atlas Vector Search → LLM) and returns a ticket id when unsure.
-const ask = (q) => {
-  const text = q.toLowerCase();
-  const hit = knowledge.find((k) => k.keys.some((w) => text.includes(w)));
-  return hit ? { answer: hit.answer, source: hit.source } : null;
-};
-
+// LIVE mode: the chat interface is CHATWOOT'S (the bubble at the bottom right). This page just explains it and opens it.
+// DEMO mode (no backend, no Chatwoot): a small built-in demo so the page still shows what the assistant does.
 export default function Assistant() {
-  const child = useChild();
-  const { addTicket } = useSchool();
-  const [msgs, setMsgs] = useState([{ from: 'bot', text: `Assalam-o-Alaikum! I can answer questions about ${child.name}'s school from approved documents. Urdu, Roman Urdu and English are all fine.` }]);
-  const [input, setInput] = useState('');
-  const [busy, setBusy] = useState(false);
-  const end = useRef();
-  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth' }); }, [msgs, busy]);
-
-  const send = (q) => {
-    const text = (q ?? input).trim(); if (!text || busy) return;
-    setMsgs((m) => [...m, { from: 'me', text }]); setInput(''); setBusy(true);
-    setTimeout(async () => {
-      const r = ask(text);
-      // Unanswered → escalate: creates a ticket in the shared store, visible to the admin.
-      const ticket = r ? null : await addTicket({ studentId: child.id, parent: child.parent, child: child.name, question: text, note: 'No matching approved document found.' });
-      setMsgs((m) => [...m, r ? { from: 'bot', text: r.answer, source: r.source }
-        : { from: 'bot', ticket, text: "I couldn't find a reliable answer in the approved school documents, so I've passed your question to the school office. They will reply to you soon." }]);
-      setBusy(false);
-    }, 900);
-  };
+  const { school } = useSchool();
+  useEffect(() => { if (!LIVE || !school?.chatEnabled) return undefined; const t = setTimeout(openChat, 900); return () => clearTimeout(t); }, [school?.chatEnabled]);
+  if (!LIVE) return <DemoAssistant />;
 
   return (
-    <div className="mx-auto flex h-[calc(100vh-11rem)] max-w-3xl flex-col">
-      <div className="mb-4"><h1 className="text-2xl font-extrabold tracking-tight">Ask ParentDesk</h1>
-        <p className="mt-1 text-sm text-slate-500">Answers come only from documents approved by the school, and every answer shows its source.</p></div>
-
-      <div className="card flex flex-1 flex-col overflow-hidden">
-        <div className="flex-1 space-y-4 overflow-y-auto p-5">
-          {msgs.map((m, i) => (
-            <div key={i} className={`flex gap-3 ${m.from === 'me' ? 'flex-row-reverse' : ''}`}>
-              <div className={`grid h-8 w-8 shrink-0 place-items-center rounded-full ${m.from === 'me' ? 'bg-slate-200 text-slate-600' : 'bg-brand-600 text-white'}`}>{m.from === 'me' ? <User size={16} /> : <Bot size={16} />}</div>
-              <div className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${m.from === 'me' ? 'rounded-tr-sm bg-brand-600 text-white' : 'rounded-tl-sm bg-slate-100'}`}>
-                {m.text}
-                {m.source && <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1.5 text-xs font-medium text-slate-500"><FileText size={13} className="text-brand-600" />{m.source}</div>}
-                {m.ticket && <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1.5 text-xs font-semibold text-amber-700"><LifeBuoy size={13} />Ticket {m.ticket} created</div>}
-              </div>
-            </div>
-          ))}
-          {busy && <div className="flex gap-3"><div className="grid h-8 w-8 place-items-center rounded-full bg-brand-600 text-white"><Bot size={16} /></div>
-            <div className="flex items-center gap-1 rounded-2xl bg-slate-100 px-4 py-3">{[0, 1, 2].map((d) => <i key={d} className="h-2 w-2 animate-bounce rounded-full bg-slate-400" style={{ animationDelay: `${d * 120}ms` }} />)}</div></div>}
-          <div ref={end} />
-        </div>
-
-        <div className="border-t border-slate-100 p-4">
-          <div className="mb-3 flex flex-wrap gap-2">
-            {suggestions.map((s) => <button key={s} onClick={() => send(s)} className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600 hover:border-brand-400 hover:text-brand-700">{s}</button>)}
+    <>
+      <PageHeader title="Ask the school" subtitle="Questions about fees, timings, policies, or your child’s attendance and marks." />
+      {school?.chatEnabled ? (
+        <Card>
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="grid h-14 w-14 place-items-center rounded-2xl bg-brand-50 text-brand-600"><MessageCircle size={26} /></div>
+            <div className="min-w-0 flex-1"><p className="font-bold">The chat opens in the bubble at the bottom right of this page.</p><p className="text-sm text-slate-500">You can also use it from any page of the portal.</p></div>
+            <button className="btn-primary" onClick={openChat}><Bot size={16} /> Open the chat</button>
           </div>
-          <div className="flex gap-2">
-            <input className="input" placeholder="Type your question…" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} />
-            <button className="btn-primary" onClick={() => send()} disabled={busy} aria-label="Send"><Send size={16} /></button>
-          </div>
-        </div>
-      </div>
-    </div>
+          <ul className="mt-6 grid gap-4 text-sm text-slate-600 sm:grid-cols-3">
+            <li className="flex gap-2"><ShieldCheck size={18} className="mt-0.5 shrink-0 text-brand-600" /><span>Answers come only from the school’s own documents and your child’s record, and always say where they come from.</span></li>
+            <li className="flex gap-2"><UserRound size={18} className="mt-0.5 shrink-0 text-brand-600" /><span>If the assistant isn’t sure, a staff member takes over the same conversation.</span></li>
+            <li className="flex gap-2"><Bot size={18} className="mt-0.5 shrink-0 text-brand-600" /><span>You are signed in, so the assistant knows which children are yours. It will never discuss anyone else’s.</span></li>
+          </ul>
+        </Card>
+      ) : (
+        <Card><p className="py-6 text-center text-sm text-slate-500">The chat assistant has not been switched on for your school yet. Please contact the school office.</p></Card>
+      )}
+    </>
   );
 }

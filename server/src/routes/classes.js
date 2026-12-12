@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { Class, Student, User } from '../models/index.js';
+import { Assessment, Class, ClassSubject, Score, Student, User } from '../models/index.js';
 import { requireRole } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { HttpError, notFound } from '../utils/errors.js';
@@ -47,6 +47,23 @@ router.patch('/:id', requireRole('admin'), validate(z.object({
   await cls.save();
   await logAudit(req.user, 'Updated class', cls.name);
   res.json(shape(cls));
+});
+
+router.delete('/:id', requireRole('admin'), async (req, res) => {
+  const cls = await Class.findOne({ _id: req.params.id, schoolId: req.user.schoolId });
+  if (!cls) throw notFound('Class');
+  if (await Student.exists({ schoolId: req.user.schoolId, classId: cls._id })) {
+    throw new HttpError(409, 'Move or remove all students from this class before deleting it.');
+  }
+  const assessmentIds = (await Assessment.find({ schoolId: req.user.schoolId, classId: cls._id }).select('_id').lean()).map((a) => a._id);
+  await Promise.all([
+    Score.deleteMany({ schoolId: req.user.schoolId, assessmentId: { $in: assessmentIds } }),
+    Assessment.deleteMany({ schoolId: req.user.schoolId, classId: cls._id }),
+    ClassSubject.deleteMany({ schoolId: req.user.schoolId, classId: cls._id }),
+  ]);
+  await cls.deleteOne();
+  await logAudit(req.user, 'Deleted class', cls.name);
+  res.json({ ok: true });
 });
 
 export default router;

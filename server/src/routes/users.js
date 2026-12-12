@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { User } from '../models/index.js';
 import { requireRole } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
-import { HttpError } from '../utils/errors.js';
+import { HttpError, notFound } from '../utils/errors.js';
 import { hashPassword, tempPassword } from '../utils/passwords.js';
 import { logAudit } from '../services/helpers.js';
 import { assertWithinLimit } from '../services/limits.js';
@@ -34,6 +34,35 @@ router.post('/', validate(z.object({
   await logAudit(req.user, `Created ${user.role} account`, user.name);
   // The one-time password is shown ONCE here. (Day 3: we also email it with Brevo.)
   res.status(201).json({ user: shape(user), tempPassword: plain });
+});
+
+router.patch('/:id', validate(z.object({
+  name: z.string().trim().min(2).max(60).optional(),
+  phone: z.string().trim().max(30).optional(),
+  active: z.boolean().optional(),
+})), async (req, res) => {
+  const user = await User.findOne({ _id: req.params.id, schoolId: req.user.schoolId, role: { $in: ['admin', 'teacher'] } });
+  if (!user) throw notFound('User');
+  if (req.body.active === false && String(user._id) === req.user.id) {
+    throw new HttpError(400, 'You cannot deactivate your own account.');
+  }
+  if (req.body.name !== undefined) user.name = req.body.name;
+  if (req.body.phone !== undefined) user.phone = req.body.phone;
+  if (req.body.active !== undefined) user.active = req.body.active;
+  await user.save();
+  await logAudit(req.user, `Updated ${user.role} account`, user.name);
+  res.json({ user: shape(user) });
+});
+
+router.post('/:id/reset-password', async (req, res) => {
+  const user = await User.findOne({ _id: req.params.id, schoolId: req.user.schoolId, role: { $in: ['admin', 'teacher', 'parent'] } });
+  if (!user) throw notFound('User');
+  const plain = tempPassword();
+  user.passwordHash = await hashPassword(plain);
+  user.mustChangePassword = true;
+  await user.save();
+  await logAudit(req.user, 'Reset password', user.name);
+  res.json({ user: shape(user), tempPassword: plain });
 });
 
 export default router;

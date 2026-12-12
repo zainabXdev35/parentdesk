@@ -6,6 +6,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useSchool, useMyChildren } from '../context/SchoolContext.jsx';
+import ChatWidget from './ChatWidget.jsx';
+import { LIVE } from '../config.js';
 
 const NAV = {
   superadmin: [{ to: '/platform', label: 'Schools', icon: Building2, end: true }],
@@ -15,6 +17,7 @@ const NAV = {
     { to: '/admin/fees', label: 'Fees', icon: Wallet },
     { to: '/admin/reminders', label: 'Reminder Approvals', icon: BellRing, badge: 'reminders' },
     { to: '/admin/documents', label: 'Knowledge Base', icon: FileText },
+    { to: '/admin/assistant', label: 'AI assistant', icon: Bot },
     { to: '/admin/tickets', label: 'Support Tickets', icon: LifeBuoy, badge: 'tickets' },
     { to: '/admin/setup', label: 'Setup', icon: Settings },
     { to: '/admin/audit', label: 'Audit Log', icon: ScrollText },
@@ -31,7 +34,7 @@ const NAV = {
     { to: '/parent/attendance', label: 'Attendance', icon: CalendarCheck },
     { to: '/parent/fees', label: 'Fees', icon: Wallet },
     { to: '/parent/progress', label: 'Progress', icon: GraduationCap },
-    { to: '/parent/assistant', label: 'Ask ParentDesk', icon: Bot },
+    { to: '/parent/assistant', label: 'Ask the school', icon: Bot },
     { to: '/parent/notifications', label: 'Notifications', icon: Bell },
   ],
 };
@@ -76,7 +79,7 @@ export default function AppShell() {
   const kids = useMyChildren();
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
-  const items = NAV[user.role];
+  const items = NAV[user.role].map((i) => (LIVE && i.to === '/admin/tickets' ? { ...i, label: 'Conversations' } : i));
   const current = [...items].reverse().find((i) => pathname.startsWith(i.to))?.label;
 
   return (
@@ -102,12 +105,13 @@ export default function AppShell() {
           <label className="flex items-center gap-2 text-sm">
             <span className="hidden text-slate-500 sm:inline">Child</span>
             <select className="input !w-auto !py-2 font-semibold" value={childId ?? kids[0]?.id} onChange={(e) => setChildId(e.target.value)}>
-              {kids.map((k) => <option key={k.id} value={k.id}>{k.name} · {k.cls}</option>)}
+              {kids.map((k) => <option key={k.id} value={k.id}>{k.name} · {k.classId}</option>)}
             </select>
           </label>
         )}
       </header>
 
+      <ChatWidget />
       <main className="mx-auto max-w-6xl px-4 py-6 lg:px-8 lg:py-8">
         {loading ? <p className="py-20 text-center text-sm text-slate-400">Loading your school…</p>
           : locked ? (

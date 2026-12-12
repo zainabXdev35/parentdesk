@@ -525,14 +525,14 @@ const auditSeed = [
 
 // Fresh deep copy of everything the shared store manages.
 const documentsSeed = [
-  { id: 'd1', title: 'Student Handbook 2026', filename: 'Student Handbook 2026.pdf', size: 2400000, audience: 'parents', status: 'ready', error: '', pages: 24, chunks: 148, indexed: false },
-  { id: 'd2', title: 'Fee Policy and Late Charges', filename: 'Fee Policy.pdf', size: 420000, audience: 'parents', status: 'ready', error: '', pages: 4, chunks: 22, indexed: false },
-  { id: 'd3', title: 'Winter Timetable 2026', filename: 'Winter Timetable.pdf', size: 310000, audience: 'parents', status: 'ready', error: '', pages: 2, chunks: 18, indexed: false },
-  { id: 'd4', title: 'Staff Salary and Disciplinary Policy', filename: 'Staff Policy.pdf', size: 190000, audience: 'staff', status: 'ready', error: '', pages: 3, chunks: 12, indexed: false },
+  { id: 'd1', title: 'Student Handbook 2026', filename: 'Student Handbook 2026.pdf', size: 2400000, audience: 'parents', status: 'ready', error: '', pages: 24, chunks: 148, indexed: true, indexing: false, indexError: '' },
+  { id: 'd2', title: 'Fee Policy and Late Charges', filename: 'Fee Policy.pdf', size: 420000, audience: 'parents', status: 'ready', error: '', pages: 4, chunks: 22, indexed: true, indexing: false, indexError: '' },
+  { id: 'd3', title: 'Winter Timetable 2026', filename: 'Winter Timetable.pdf', size: 310000, audience: 'parents', status: 'ready', error: '', pages: 2, chunks: 18, indexed: true, indexing: false, indexError: '' },
+  { id: 'd4', title: 'Staff Salary and Disciplinary Policy', filename: 'Staff Policy.pdf', size: 190000, audience: 'staff', status: 'ready', error: '', pages: 3, chunks: 12, indexed: true, indexing: false, indexError: '' },
 ];
 
 export const makeInitialData = () => structuredClone({
-  school: { name: SCHOOL, plan: 'standard', status: 'active', trialEndsAt: null }, documents: documentsSeed,
+  school: { name: SCHOOL, plan: 'standard', status: 'active', trialEndsAt: null }, documents: documentsSeed, conversations: [],
   classes: classesSeed, invoices: invoicesSeed, reminders: remindersSeed, tickets: ticketsSeed,
   notifications: notificationsSeed, audit: auditSeed, automationLogs: INITIAL_AUTOMATION_LOGS,
 });

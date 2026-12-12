@@ -3,9 +3,10 @@
 //   admin   → whole school        teacher → only their classes        parent → only their children
 // (The React app only calls this when GET /api/version says something changed.)
 import {
-  Attendance, AttendanceSession, AuditLog, Class, Comment, Document, Fee, Notification, ParentLink, Student, Ticket, User,
+  Attendance, AttendanceSession, AuditLog, Class, Comment, Conversation, Document, Fee, Notification, ParentLink, Student, Ticket, User,
 } from '../models/index.js';
-import { todayISO } from '../utils/dates.js';
+import { env } from '../config/env.js';
+import { stampLabel, todayISO } from '../utils/dates.js';
 import {
   avatarFor, initialsOf, serializeAudit, serializeFee, serializeNotification, serializeTicket, shapeDoc,
 } from './serialize.js';
@@ -14,11 +15,39 @@ import { currentCounts } from './limits.js';
 import { getUsage } from './usage.js';
 
 const CODE = { Present: 'P', Absent: 'A', Late: 'L' };
-const EMPTY = { classes: [], invoices: [], reminders: [], tickets: [], notifications: [], audit: [], automationLogs: [], documents: [] };
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const EMPTY = { classes: [], invoices: [], reminders: [], tickets: [], notifications: [], audit: [], automationLogs: [], documents: [], conversations: [], analytics: { feeTrend: [], attTrend: [] } };
+
+function buildFeeTrend(fees) {
+  const byMonth = new Map();
+  for (const f of fees) {
+    const ym = String(f.dueDate || '').slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(ym)) continue;
+    const entry = byMonth.get(ym) || { ym, m: MONTHS_SHORT[Number(ym.slice(5)) - 1], collected: 0, pending: 0 };
+    if (f.paidAt) entry.collected += f.amount; else entry.pending += f.amount;
+    byMonth.set(ym, entry);
+  }
+  return [...byMonth.values()].sort((a, b) => a.ym.localeCompare(b.ym)).slice(-6).map(({ m, collected, pending }) => ({ m, collected, pending }));
+}
+
+async function buildAttTrend(schoolId) {
+  const rows = await Attendance.find({ schoolId }).sort({ date: -1 }).limit(3000).select('date status').lean();
+  if (!rows.length) return [];
+  const dates = [...new Set(rows.map((r) => r.date))].sort();
+  const buckets = [];
+  for (let i = 0; i < dates.length; i += 5) {
+    const slice = new Set(dates.slice(i, i + 5));
+    const sub = rows.filter((r) => slice.has(r.date));
+    const ok = sub.filter((r) => r.status !== 'Absent').length;
+    buckets.push({ w: `Wk ${buckets.length + 1}`, pct: Math.round((ok / Math.max(sub.length, 1)) * 100) });
+  }
+  return buckets.slice(-7);
+}
 
 const schoolInfo = async (school, user) => ({
-  name: school.name, plan: school.plan, status: school.status, trialEndsAt: school.trialEndsAt, version: school.dataVersion,
-  ...(user.role === 'admin' ? { limits: school.limits, usage: await getUsage(school._id), counts: await currentCounts(school._id) } : {}),
+  name: school.name, plan: school.plan, status: school.status, timezone: school.timezone, trialEndsAt: school.trialEndsAt, version: school.dataVersion,
+  chatEnabled: !!(school.chat?.websiteToken && school.chat?.hmacToken && (school.chat?.publicUrl || env.chatwootPublicUrl)), // flags only: the secrets never leave the server
+  ...(user.role === 'admin' ? { limits: school.limits, usage: await getUsage(school._id, school.timezone), counts: await currentCounts(school._id) } : {}),
 });
 
 export async function buildBootstrap(user, school, lock, lockMessage) {
@@ -27,7 +56,8 @@ export async function buildBootstrap(user, school, lock, lockMessage) {
   if (lock) return { ...EMPTY, school: info, locked: { reason: lock, message: lockMessage } };
 
   const schoolId = user.schoolId;
-  const today = todayISO();
+  const tz = school.timezone;
+  const today = todayISO(new Date(), tz);
   const month = today.slice(0, 7);
 
   // 1) Which students and classes may this user see?
@@ -93,12 +123,21 @@ export async function buildBootstrap(user, school, lock, lockMessage) {
   }));
 
   // 3) Money, tickets, notifications, audit, documents: only what each role needs
-  let fees = []; let tickets = []; let notifications = []; let audit = []; let documents = [];
+  let fees = []; let tickets = []; let notifications = []; let audit = []; let documents = []; let conversations = [];
+  let analytics = { feeTrend: [], attTrend: [] };
   if (user.role === 'admin') {
     fees = await Fee.find({ schoolId }).sort({ createdAt: -1 }).limit(1000).lean();
     tickets = await Ticket.find({ schoolId }).sort({ number: -1 }).limit(200).lean();
     audit = await AuditLog.find({ schoolId }).sort({ createdAt: -1 }).limit(100).lean();
     documents = await Document.find({ schoolId }).sort({ createdAt: -1 }).limit(200).lean();
+    analytics = { feeTrend: buildFeeTrend(fees), attTrend: await buildAttTrend(schoolId) };
+    const convs = await Conversation.find({ schoolId }).sort({ updatedAt: -1 }).limit(100).lean();
+    const base = (school.chat?.publicUrl || env.chatwootPublicUrl || '').replace(/\/$/, '');
+    conversations = convs.map((c) => ({
+      id: String(c._id), chatId: c.chatwootConversationId, status: c.status, role: c.role, who: c.contactName || (c.role === 'visitor' ? 'Visitor' : c.role),
+      question: c.lastQuestion, reason: c.handoffReason, botReplies: c.botReplies, at: stampLabel(c.updatedAt, tz),
+      link: base && school.chat?.accountId ? `${base}/app/accounts/${school.chat.accountId}/conversations/${c.chatwootConversationId}` : '',
+    }));
   } else if (user.role === 'parent') {
     fees = await Fee.find({ schoolId, studentId: { $in: ids } }).sort({ createdAt: -1 }).lean();
     tickets = await Ticket.find({ schoolId, parentId: user.id }).sort({ number: -1 }).lean();
@@ -113,6 +152,6 @@ export async function buildBootstrap(user, school, lock, lockMessage) {
     notifications: notifications.map((n) => serializeNotification(n, user.id)),
     audit: audit.map(serializeAudit),
     automationLogs: [],       // AUTOMATION PHASE: n8n workflow log
-    documents: documents.map(shapeDoc),
+    documents: documents.map(shapeDoc), conversations, analytics,
   };
 }

@@ -5,9 +5,16 @@ import { requireRole } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { assertTeacherOfStudent } from '../services/access.js';
 import { logAudit, notifyAbout } from '../services/helpers.js';
+import { draftComments } from '../services/commentDraft.js';
 
 const router = Router();
 router.use(requireRole('admin', 'teacher'));
+
+// Ask the AI to DRAFT comments (for a whole class, or chosen students). Drafts are saved as "review":
+// nothing reaches a parent until a teacher approves it. An approved comment is never overwritten.
+router.post('/draft', validate(z.object({ classId: z.string().optional(), studentIds: z.array(z.string()).max(200).optional(), force: z.boolean().optional() }).refine((b) => b.classId || b.studentIds?.length, 'Give a classId or studentIds')), async (req, res) => {
+  res.json(await draftComments({ user: req.user, ...req.body }));
+});
 
 // Save a teacher comment's text and status. Parents only ever see comments with status "approved".
 // AI PHASE: the AI will WRITE the draft here (status "review"); the teacher still approves it.

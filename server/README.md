@@ -82,6 +82,43 @@ VITE_API_URL=http://localhost:5000/api
 Restart `npm run dev` in `client/`. The app is now in **live mode**: real login, real database.
 Delete that line (or the file) to go back to the offline demo with sample data.
 
+## The AI layer (the assistant)
+
+```
+question ──► asked for a person?  ──yes──► hand off
+   │
+   ├─► search the school's documents (only those this person's AUDIENCE allows)
+   ├─► verified parent? add THEIR children's record (fees, attendance, marks, approved comment)
+   ├─► nothing relevant at all? ──────────► hand off (no AI call, no cost)
+   ├─► monthly AI allowance left? ────────► otherwise hand off
+   ├─► ask the model; it MUST cite a source ► otherwise hand off
+   └─► any AI error ──────────────────────► hand off politely (the chat never just breaks)
+```
+Everything lives in `src/ai/` (prompt, providers, the answering pipeline) and `src/services/` (search, indexing, identity, child record).
+
+**Two engines, one setting.** `LLM_PROVIDER=mock` (default) runs fully offline with simple sentence matching: perfect for development and tests.
+`LLM_PROVIDER=gemini` uses Google's Gemini: put a key from aistudio.google.com in `GEMINI_API_KEY`, leave `LLM_MODEL=auto` (it picks the newest Flash model your key can use; Google renames models often), then check it:
+```bash
+npm run ai:check      # tests the key, embeddings and a sample answer, and says what to fix
+npm run index         # (re)builds the searchable numbers for all documents (after switching engine)
+```
+Uploads are indexed automatically in the background. If you change engine or `EMBEDDING_DIMS`, run `npm run index`.
+
+> **Free tier is for development only.** On Gemini's free tier, prompts may be used by Google to improve its products; the paid tier does not do this. Use sample data only until you are on a paid plan, and before any real school's data goes in.
+
+**Who is chatting?** A person is *verified* only if (a) their chat identifier carries a signature made by this server (portal users), or (b) they write on a WhatsApp-type channel from exactly one parent's phone number. A website visitor typing a phone number is never trusted. Unverified people get school information only, never a child's record.
+
+**Handoff.** The assistant hands over when it is asked for a person, finds nothing relevant, has no AI allowance left, is unsure, or fails. In Chatwoot the conversation is set to *Open* with a private note for staff; the assistant stays silent until it is back to *Pending*.
+
+**Chatwoot connection.** `docs/CHATWOOT_SETUP.md` has the full step-by-step. `npm run chatwoot:check` verifies it.
+
+### Testing
+```bash
+npm test          # 50 tests: pure logic, the AI building blocks, and the full chat flow through a fake Chatwoot
+npm run smoke     # 80 checks against the running API (needs npm run seed first)
+```
+The tests use a **fake Gemini** and a **fake Chatwoot** (`scripts/mock-gemini.js`, `scripts/mock-chatwoot.js`), so they need no internet, key or Docker. They cannot prove the real services behave identically: the first real connection is on your machine, which is what `ai:check` and `chatwoot:check` are for.
+
 ## Upgrading from Day 1
 If your Atlas database already contains Day 1 data (schools, students, the old single-subject marks):
 ```bash
@@ -163,6 +200,12 @@ All routes start with `/api`. Everything except `/health` and `/auth/*` needs th
 | `PUT /scores/class/:classId/subject/:subjectId` | admin or the subject's teacher | save scores (null clears one) |
 | `GET/POST/PATCH/DELETE /documents` | admin | the Knowledge Base |
 | `GET /version` | any user | tiny "has anything changed?" check |
+| `POST /webhooks/chatwoot?token=…` | Chatwoot only (token + signature) | incoming chat events |
+| `GET /chat/config` | parent, teacher, admin | what the browser needs to open the chat bubble, with a signed identity |
+| `GET /chat/status`, `POST /chat/test` | admin | what is connected; try the assistant as a visitor, parent, teacher or admin |
+| `POST /comments/draft` | teacher of the class | AI drafts (saved for review; approved comments are never overwritten) |
+| `POST /documents/:id/reindex` | admin | rebuild a document's searchable numbers |
+| `PATCH /platform/schools/:id/chat` | platform owner | connect a school to its Chatwoot (secrets are write-only) |
 | `GET/PATCH /platform/schools`, `GET/POST/DELETE /platform/invites` | platform owner | manage schools and invite codes |
 | `GET /auth/config` | anyone | tells the sign-up page whether an invite code is needed |
 | `PUT /comments/:studentId` | teacher of class | save/approve a comment (parents see only approved) |
@@ -187,13 +230,13 @@ CSV import columns: `name, class, parent, phone, email` (a parent account is cre
 | `403 … plan allows up to N …` | The school reached a plan limit. Change its plan or limits in `/platform`. |
 | Smoke test fails at step 1 | Run `npm run seed` first (it creates the platform owner the test logs in as). |
 
-## Where the next phases plug in
-Search the code for `AI PHASE` and `AUTOMATION PHASE`:
-- **AI phase:** Gemini connection, embeddings for `DocChunk.embedding`, vector search filtered by `schoolId` and audience, the Chatwoot agent-bot webhook, AI-drafted comments, calling `consume(schoolId, 'aiReplies')` before every reply.
+## Where the next phase plugs in
+Search the code for `AUTOMATION PHASE`:
 - **Automation phase:** n8n webhooks and the WhatsApp/email channel providers (`routes/attendance.js`, `services/helpers.js`), daily fee-reminder drafts (`reminders` in `services/bootstrap.js`), calling `consume(schoolId, 'whatsapp')`.
 
 ## Known limits
-- Alerts are **in-app notifications** for now; real WhatsApp/email arrives in the automation phase.
+- Alerts are **in-app notifications** for now; real WhatsApp/email arrives in the automation phase. The assistant already understands verified WhatsApp senders, but the WhatsApp connection itself (WAHA) is not built yet.
+- Scanned (image-only) PDFs cannot be read yet. Passage search compares numbers in plain JavaScript (fine for a school's documents); for very large collections swap `services/vector.js` for MongoDB Atlas Vector Search.
 - The "3 or more absences" flag counts total absences; the *consecutive-days* rule comes with automation.
 - The dashboard payload is still one call per change (not paged). For a 1,000-student school it measured about 0.6 MB; per-screen paging is planned for later.
 - Parents get a temporary password shown once to the admin; emailing it (Brevo) is in the automation phase.

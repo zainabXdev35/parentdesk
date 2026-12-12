@@ -8,12 +8,16 @@
     "start": "node src/server.js",
     "seed": "node scripts/seed.js",
     "smoke": "node scripts/smoke-test.js",
-    "test": "node --test scripts/unit.test.js",
+    "test": "node --test scripts/unit.test.js scripts/ai.test.js scripts/chat.test.js",
     "migrate": "node scripts/migrate-v2.js",
-    "create-superadmin": "node scripts/create-superadmin.js"
+    "create-superadmin": "node scripts/create-superadmin.js",
+    "index": "node scripts/index-documents.js",
+    "ai:check": "node scripts/ai-check.js",
+    "chatwoot:check": "node scripts/chatwoot-check.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
+    "cloudinary": "^2.11.0",
     "cors": "^2.8.6",
     "csv-parse": "^7.0.3",
     "dotenv": "^18.0.10",

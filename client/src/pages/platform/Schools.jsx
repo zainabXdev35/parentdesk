@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Building2, Copy, RefreshCw, Trash2 } from 'lucide-react';
-import { Badge, Card, PageHeader, StatCard, Toast, useToast } from '../../components/ui.jsx';
+import { Building2, Copy, MessageCircle, RefreshCw, Trash2 } from 'lucide-react';
+import { Badge, Card, Modal, PageHeader, StatCard, Toast, useToast } from '../../components/ui.jsx';
 import { api } from '../../api.js';
 
 const tone = { trial: 'amber', active: 'green', suspended: 'red' };
@@ -13,6 +13,8 @@ export default function Schools() {
   const [plans, setPlans] = useState({});
   const [form, setForm] = useState({ plan: 'trial', trialDays: 14, expiresInDays: 30, note: '' });
   const [fresh, setFresh] = useState(null);
+  const [chatFor, setChatFor] = useState(null);
+  const [cf, setCf] = useState({ accountId: '', websiteToken: '', hmacToken: '', botToken: '', baseUrl: '', publicUrl: '' });
   const [toast, show] = useToast();
 
   const load = useCallback(async () => {
@@ -26,6 +28,12 @@ export default function Schools() {
     e.preventDefault();
     try { const r = await api.post('/platform/invites', { plan: form.plan, trialDays: Number(form.trialDays), expiresInDays: Number(form.expiresInDays) || undefined, note: form.note || undefined }); setFresh(r.code); await load(); }
     catch (err) { show(err.message); }
+  };
+  const openChat = (s) => { setChatFor(s); setCf({ accountId: s.chat?.accountId || '', websiteToken: '', hmacToken: '', botToken: '', baseUrl: s.chat?.baseUrl || '', publicUrl: s.chat?.publicUrl || '' }); };
+  const saveChat = async (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(Object.entries(cf).filter(([, v]) => v.trim() !== '')); // blank = leave as it is (tokens are write-only)
+    try { await api.patch(`/platform/schools/${chatFor.id}/chat`, body); setChatFor(null); await load(); show('Chat settings saved'); } catch (er) { show(er.message); }
   };
   const copy = (text) => { navigator.clipboard?.writeText(text); show('Copied'); };
 
@@ -80,7 +88,7 @@ export default function Schools() {
       <Card title="Schools" pad={false} className="mt-6">
         <div className="overflow-x-auto">
           <table className="w-full">
-            <thead className="bg-slate-50"><tr>{['School', 'Administrator', 'Plan', 'Status', 'Students', 'Teachers', 'AI / WhatsApp (month)', ''].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+            <thead className="bg-slate-50"><tr>{['School', 'Administrator', 'Plan', 'Status', 'Students', 'Teachers', 'AI / WhatsApp (month)', 'Chat', ''].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {schools.map((s) => (
                 <tr key={s.id} className="align-top">
@@ -91,6 +99,7 @@ export default function Schools() {
                   <td className="td">{s.counts.students} <span className="text-xs text-slate-400">/ {s.limits.students}</span></td>
                   <td className="td">{s.counts.teachers} <span className="text-xs text-slate-400">/ {s.limits.teachers}</span></td>
                   <td className="td text-xs text-slate-500">{s.usage.aiReplies} / {s.usage.whatsapp}</td>
+                  <td className="td"><button className="btn-ghost !px-2.5 !py-1 text-xs" onClick={() => openChat(s)}><MessageCircle size={13} /> {s.chat?.configured ? 'Connected' : 'Connect'}</button></td>
                   <td className="td"><div className="flex flex-wrap justify-end gap-1.5">
                     <button className="btn-ghost !px-2.5 !py-1 text-xs" onClick={() => act(() => api.patch(`/platform/schools/${s.id}`, { extendTrialDays: 7 }), 'Trial extended by 7 days')}>+7 days</button>
                     {s.status === 'active' || s.status === 'trial'
@@ -104,6 +113,20 @@ export default function Schools() {
           </table>
         </div>
       </Card>
+      {chatFor && (
+        <Modal title={`Chat settings: ${chatFor.name}`} onClose={() => setChatFor(null)}>
+          <form onSubmit={saveChat} className="space-y-3">
+            <p className="rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">Values come from this school’s Chatwoot workspace (see <code>docs/CHATWOOT_SETUP.md</code>). Secrets are <b>write-only</b>: once saved they are never shown again. Leave a box empty to keep what is saved.</p>
+            <div><label className="label" htmlFor="cf1">Chatwoot account number</label><input id="cf1" className="input" placeholder="1" value={cf.accountId} onChange={(e) => setCf({ ...cf, accountId: e.target.value })} /></div>
+            <div><label className="label" htmlFor="cf2">Website inbox token {chatFor.chat?.configured && <span className="normal-case text-slate-400">(saved)</span>}</label><input id="cf2" className="input font-mono" autoComplete="off" value={cf.websiteToken} onChange={(e) => setCf({ ...cf, websiteToken: e.target.value })} /></div>
+            <div><label className="label" htmlFor="cf3">Inbox identity-validation (HMAC) token {chatFor.chat?.configured && <span className="normal-case text-slate-400">(saved)</span>}</label><input id="cf3" type="password" className="input font-mono" autoComplete="off" value={cf.hmacToken} onChange={(e) => setCf({ ...cf, hmacToken: e.target.value })} /></div>
+            <div><label className="label" htmlFor="cf4">Agent bot token (only if this school has its own bot) {chatFor.chat?.hasBotToken && <span className="normal-case text-slate-400">(saved)</span>}</label><input id="cf4" type="password" className="input font-mono" autoComplete="off" value={cf.botToken} onChange={(e) => setCf({ ...cf, botToken: e.target.value })} /></div>
+            <div><label className="label" htmlFor="cf5">Chatwoot server URL (optional override)</label><input id="cf5" className="input" placeholder="https://chatwoot.example.com" value={cf.baseUrl} onChange={(e) => setCf({ ...cf, baseUrl: e.target.value })} /></div>
+            <div><label className="label" htmlFor="cf6">Chatwoot public widget URL (optional override)</label><input id="cf6" className="input" placeholder="https://chatwoot.example.com" value={cf.publicUrl} onChange={(e) => setCf({ ...cf, publicUrl: e.target.value })} /></div>
+            <div className="flex justify-end gap-2 pt-1"><button type="button" className="btn-ghost" onClick={() => setChatFor(null)}>Cancel</button><button className="btn-primary">Save</button></div>
+          </form>
+        </Modal>
+      )}
       <Toast msg={toast} />
     </>
   );

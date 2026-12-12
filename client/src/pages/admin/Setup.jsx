@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BookOpen, GraduationCap, Plus, Receipt, UserPlus, X } from 'lucide-react';
+import { BookOpen, GraduationCap, KeyRound, Plus, Receipt, Trash2, UserPlus, X } from 'lucide-react';
 import { Badge, Card, PageHeader, Toast, useToast } from '../../components/ui.jsx';
 import Credentials from '../../components/Credentials.jsx';
 import { api } from '../../api.js';
@@ -92,7 +92,24 @@ export default function Setup() {
             <button className="btn-primary w-full">Create teacher account</button>
           </form>
           <ul className="mt-4 divide-y divide-slate-100 text-sm">
-            {teachers.map((t) => <li key={t.id} className="flex justify-between py-2"><span className="font-semibold">{t.name}</span><span className="text-slate-500">{t.email}</span></li>)}
+            {teachers.map((t) => (
+              <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <div>
+                  <span className={`font-semibold ${!t.active ? 'line-through text-slate-400' : ''}`}>{t.name}</span>
+                  <span className="ml-2 text-xs text-slate-500">{t.email}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button type="button" className="btn-ghost !px-2 !py-1 text-xs" title="Reset password" onClick={async () => {
+                    if (!window.confirm(`Reset password for ${t.name}?`)) return;
+                    const r = await act(() => api.post(`/users/${t.id}/reset-password`));
+                    if (r) setCreds([{ name: r.user.name, email: r.user.email, tempPassword: r.tempPassword }]);
+                  }}><KeyRound size={12} /> Reset</button>
+                  <button type="button" className="btn-ghost !px-2 !py-1 text-xs" onClick={() => act(() => api.patch(`/users/${t.id}`, { active: !t.active }), () => t.active ? 'Teacher deactivated' : 'Teacher reactivated')}>
+                    {t.active ? 'Deactivate' : 'Activate'}
+                  </button>
+                </div>
+              </li>
+            ))}
             {!teachers.length && <li className="py-3 text-slate-400">No teachers yet.</li>}
           </ul>
         </Card>
@@ -107,7 +124,18 @@ export default function Setup() {
           <ul className="mt-3 space-y-3">
             {classes.map((c) => (
               <li key={c.id} className="rounded-xl bg-slate-50 p-3">
-                <div className="flex justify-between text-sm"><span className="font-bold">{c.name}</span><span className="text-slate-500">{c.studentCount} students</span></div>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="font-bold">{c.name}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-slate-500">{c.studentCount} students</span>
+                    {c.studentCount === 0 && (
+                      <button type="button" aria-label={`Delete ${c.name}`} className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                        onClick={() => { if (window.confirm(`Delete empty class ${c.name}?`)) act(() => api.del(`/classes/${c.id}`), () => 'Class deleted'); }}>
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {teachers.map((t) => (
                     <label key={t.id} className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold ${c.teacherIds.includes(t.id) ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-slate-200 text-slate-500'}`}>

@@ -14,7 +14,8 @@ const tenant = { schoolId: { type: ObjectId, ref: 'School', required: true, inde
 const opts = { timestamps: true };
 
 // ── Schools (the customers) ──
-export const School = model('School', new Schema({
+export const School = model('School', (() => {
+  const s = new Schema({
   name: { type: String, required: true, trim: true },
   slug: { type: String, required: true, unique: true },
   timezone: { type: String, default: 'Asia/Karachi' },
@@ -23,8 +24,13 @@ export const School = model('School', new Schema({
   trialEndsAt: { type: Date, default: null },
   limits: { type: Schema.Types.Mixed, default: {} },   // copy of the plan's limits; the platform owner may override
   dataVersion: { type: Number, default: 0 },           // goes up on every change; lets apps ask "anything new?" cheaply
-  chatwootAccountId: { type: String, default: '' },    // AI phase: this school's Chatwoot workspace
-}, opts));
+  chatwootAccountId: { type: String, default: '' },    // (older field, unused)
+  // This school's Chatwoot workspace: { accountId, websiteToken, hmacToken, botToken?, baseUrl? }. SECRET: never sent to browsers.
+  chat: { type: Schema.Types.Mixed, default: {} },
+}, opts);
+  s.index({ 'chat.accountId': 1 });
+  return s;
+})());
 
 // A code the platform owner hands to a school so it may register (when REGISTRATION_MODE=invite)
 export const Invite = model('Invite', new Schema({
@@ -229,7 +235,12 @@ export const Document = model('Document', new Schema({
   error: { type: String, default: '' },
   pages: { type: Number, default: 0 },
   chunkCount: { type: Number, default: 0 },
-  indexed: { type: Boolean, default: false },          // AI phase: true once embeddings exist
+  indexed: { type: Boolean, default: false },          // true once every passage has an embedding (the AI can search it)
+  indexing: { type: Boolean, default: false },         // an indexing job is running right now
+  indexModel: { type: String, default: '' },           // which embedding model/size made the vectors (re-index when it changes)
+  indexError: { type: String, default: '' },
+  cloudinaryPublicId: { type: String, default: '' },   // optional persistent file in Cloudinary
+  cloudinaryResourceType: { type: String, default: 'raw' },
   uploadedBy: ObjectId,
 }, opts));
 
@@ -240,9 +251,31 @@ export const DocChunk = model('DocChunk', (() => {
     audience: { type: String, default: 'parents' },    // copied from the document so search can filter without a join
     index: Number, page: Number,
     text: { type: String, required: true },
-    embedding: { type: [Number], default: undefined }, // AI phase fills this
+    embedding: { type: [Number], default: undefined }, // the passage as numbers (filled by services/indexing.js)
+    model: { type: String, default: '' },
   }, opts);
   s.index({ schoolId: 1, documentId: 1 });
+  return s;
+})());
+
+// One record per Chatwoot conversation the assistant takes part in (so the admin can see handoffs and counts).
+export const Conversation = model('Conversation', (() => {
+  const s = new Schema({
+    ...tenant,
+    accountId: { type: String, required: true },
+    chatwootConversationId: { type: Number, required: true },
+    contactName: { type: String, default: '' },
+    userId: { type: ObjectId, default: null },              // set only when the person was VERIFIED as one of our users
+    role: { type: String, default: 'visitor' },             // parent | teacher | admin | visitor
+    status: { type: String, enum: ['bot', 'human', 'resolved'], default: 'bot' },
+    lastQuestion: { type: String, default: '' },
+    handoffReason: { type: String, default: '' },
+    botReplies: { type: Number, default: 0 },
+    history: { type: [{ role: String, text: String, at: Date }], default: [] },   // last few turns, for follow-up questions
+    processedIds: { type: [Number], default: [] },          // webhook de-duplication
+  }, opts);
+  s.index({ accountId: 1, chatwootConversationId: 1 }, { unique: true });
+  s.index({ schoolId: 1, updatedAt: -1 });
   return s;
 })());
 

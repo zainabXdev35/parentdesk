@@ -3,10 +3,13 @@
 import mongoose from 'mongoose';
 import { connectDB } from '../src/config/db.js';
 import {
-  Assessment, Attendance, AttendanceSession, AuditLog, Class, ClassSubject, Comment, Counter, DocChunk, Document, Fee, Invite, LegacyMark,
+  Assessment, Attendance, AttendanceSession, AuditLog, Class, ClassSubject, Comment, Conversation, Counter, DocChunk, Document, Fee, Invite, LegacyMark,
   Notification, ParentLink, School, Score, Student, Subject, Ticket, Usage, User,
 } from '../src/models/index.js';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { hashPassword } from '../src/utils/passwords.js';
+import { ingestDocument } from '../src/services/documents.js';
+import { indexDocument } from '../src/services/indexing.js';
 import { todayISO } from '../src/utils/dates.js';
 import { limitsFor } from '../src/config/plans.js';
 
@@ -17,14 +20,16 @@ await connectDB();
 // 1) wipe the previous demo school
 const old = await School.findOne({ slug: SLUG });
 if (old) {
-  for (const M of [Assessment, Attendance, AttendanceSession, AuditLog, Class, ClassSubject, Comment, Counter, DocChunk, Document, Fee, LegacyMark, Notification, ParentLink, Score, Student, Subject, Ticket, Usage, User]) await M.deleteMany({ schoolId: old._id });
+  for (const M of [Assessment, Attendance, AttendanceSession, AuditLog, Class, ClassSubject, Comment, Conversation, Counter, DocChunk, Document, Fee, LegacyMark, Notification, ParentLink, Score, Student, Subject, Ticket, Usage, User]) await M.deleteMany({ schoolId: old._id });
   await old.deleteOne();
 }
 await User.deleteMany({ email: { $in: ['admin@brightfuture.pk', 'teacher@brightfuture.pk', 'teacher2@brightfuture.pk', 'parent@brightfuture.pk', 'owner@parentdesk.test'] } });
 await Invite.deleteMany({ note: 'seed' });
 
 // 2) school + people
-const school = await School.create({ name: 'Bright Future School, Lahore', slug: SLUG, plan: 'standard', status: 'active', limits: limitsFor('standard') });
+const chat = process.env.CHATWOOT_DEMO_ACCOUNT_ID && process.env.CHATWOOT_DEMO_WEBSITE_TOKEN && process.env.CHATWOOT_DEMO_HMAC_TOKEN
+  ? { accountId: process.env.CHATWOOT_DEMO_ACCOUNT_ID, websiteToken: process.env.CHATWOOT_DEMO_WEBSITE_TOKEN, hmacToken: process.env.CHATWOOT_DEMO_HMAC_TOKEN } : {};
+const school = await School.create({ name: 'Bright Future School, Lahore', slug: SLUG, plan: 'standard', status: 'active', limits: limitsFor('standard'), chat });
 const schoolId = school._id;
 const passwordHash = await hashPassword(PASSWORD);
 const mk = (name, email, role) => User.create({ schoolId, name, email, role, passwordHash, emailVerified: true });
@@ -92,16 +97,28 @@ for (const date of past) for (const s of students) {
 }
 await AuditLog.create({ schoolId, userId: admin._id, userLabel: 'Sana Rehman (Admin)', action: 'Seeded demo data', target: school.name });
 
-// 6) invite codes for registering NEW schools (try them at /register)
+// 6) the school's documents: the six sample PDFs in /samples. Staff-only policy gets audience "staff".
+const samples = new URL('../../samples/', import.meta.url);
+let docCount = 0;
+if (existsSync(samples)) {
+  for (const f of readdirSync(samples).filter((n) => n.endsWith('.pdf')).sort()) {
+    const buffer = readFileSync(new URL(f, samples));
+    const doc = await ingestDocument({ schoolId, userId: admin._id, file: { originalname: f, buffer, size: buffer.length, mimetype: 'application/pdf' }, audience: /Staff_Only/i.test(f) ? 'staff' : 'parents' });
+    if (doc.status === 'ready') { await indexDocument(doc._id); docCount += 1; }
+  }
+}
+
+// 7) invite codes for registering NEW schools (try them at /register)
 const codes = [];
 for (let i = 0; i < 2; i++) codes.push((await Invite.create({ code: `PD-DEMO-${i + 1}${i + 1}${i + 1}${i + 1}`, plan: 'trial', trialDays: 14, note: 'seed' })).code);
 
-console.log(`\n✅ Demo school ready: ${school.name}\n   ${students.length} students · 2 classes · 4 subjects (3 with teachers + marks) · fees for ${monthLabel}\n`);
+console.log(`\n✅ Demo school ready: ${school.name}\n   ${students.length} students · 2 classes · 4 subjects (3 with teachers + marks) · ${docCount} documents (searchable by the assistant) · fees for ${monthLabel}\n`);
 console.log('   Log in with password  ' + PASSWORD);
 console.log('   Admin    admin@brightfuture.pk');
 console.log('   Teacher  teacher@brightfuture.pk   (Ayesha: teaches Mathematics)');
 console.log('   Teacher  teacher2@brightfuture.pk  (Hassan: teaches English and Science)');
 console.log('   Parent   parent@brightfuture.pk    (children: Zoya Malik 8-A, Eman Malik 9-B)');
 console.log('   Platform owner  owner@parentdesk.test   (the company console at /platform)');
-console.log('   Invite codes for new schools:  ' + codes.join('   ') + '\n');
+console.log('   Invite codes for new schools:  ' + codes.join('   '));
+console.log(`   Chat: ${chat.accountId ? 'connected to Chatwoot account ' + chat.accountId : 'not connected yet (see docs/CHATWOOT_SETUP.md)'}   AI: ${process.env.LLM_PROVIDER || 'mock'}\n`);
 await mongoose.disconnect();

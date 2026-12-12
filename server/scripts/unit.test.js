@@ -3,17 +3,20 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { connectDB } from '../src/config/db.js';
-import { Assessment, Class, ClassSubject, LegacyMark, School, Score, Student, Subject, Usage, User } from '../src/models/index.js';
+import { Assessment, AuditLog, Class, ClassSubject, Comment, Fee, LegacyMark, ParentLink, School, Score, Student, Subject, Usage, User } from '../src/models/index.js';
 import { chunkText } from '../src/utils/chunk.js';
 import { studentAverage } from '../src/services/scoring.js';
 import { consume, getUsage } from '../src/services/usage.js';
 import { limitsFor } from '../src/config/plans.js';
 import { migrateV2 } from './migrate-v2.js';
+import { encryptSecret, decryptSecret } from '../src/utils/crypto.js';
+import { createApp } from '../src/app.js';
+import { signToken } from '../src/middleware/auth.js';
 
 const made = [];
 before(async () => { await connectDB(); });
 after(async () => {
-  for (const id of made) for (const M of [Assessment, Class, ClassSubject, LegacyMark, Score, Student, Subject, Usage, User]) await M.deleteMany({ schoolId: id });
+  for (const id of made) for (const M of [Assessment, AuditLog, Class, ClassSubject, Comment, Fee, LegacyMark, ParentLink, Score, Student, Subject, Usage, User]) await M.deleteMany({ schoolId: id });
   await School.deleteMany({ _id: { $in: made } });
   await mongoose.disconnect();
 });
@@ -89,4 +92,56 @@ test('migration: a version-1 school (plan "free", no status) is upgraded so it i
   const again = await migrateV2();                                          // idempotent
   assert.equal((await School.findById(insertedId).lean()).plan, 'standard');
   assert.ok(again.upgraded >= 0);
+});
+
+test('crypto: Chatwoot secrets encrypt/decrypt cleanly and keep legacy plaintext readable', () => {
+  const secret = 'hmac-super-secret-token-123';
+  const enc = encryptSecret(secret);
+  assert.ok(enc.startsWith('enc:v1:'));
+  assert.notEqual(enc, secret);
+  assert.equal(decryptSecret(enc), secret);
+  assert.equal(encryptSecret(enc), enc); // idempotent
+  assert.equal(decryptSecret('legacy-plaintext'), 'legacy-plaintext');
+});
+
+test('quotas: concurrent consume calls cannot overshoot the monthly cap', async () => {
+  const s = await newSchool('trial', { aiReplies: 2 });
+  const results = await Promise.allSettled(Array.from({ length: 5 }, () => consume(s._id, 'aiReplies')));
+  const ok = results.filter((r) => r.status === 'fulfilled');
+  const rejected = results.filter((r) => r.status === 'rejected');
+  assert.equal(ok.length, 2);
+  assert.equal(rejected.length, 3);
+  assert.equal((await getUsage(s._id)).aiReplies, 2);
+});
+
+test('CRUD: edit/delete student, delete empty class only, void unpaid invoice only, deactivate & reset user', async () => {
+  const s = await newSchool('standard');
+  const admin = await User.create({ schoolId: s._id, name: 'Admin', email: `ad${Date.now()}@ut.test`, role: 'admin', passwordHash: 'x' });
+  const teacher = await User.create({ schoolId: s._id, name: 'Teacher', email: `tc${Date.now()}@ut.test`, role: 'teacher', passwordHash: 'x' });
+  const cls = await Class.create({ schoolId: s._id, name: 'Class 1-A', nameKey: 'class 1-a' });
+  const st = await Student.create({ schoolId: s._id, classId: cls._id, name: 'Ali', roll: 1 });
+  const unpaid = await Fee.create({ schoolId: s._id, studentId: st._id, invoiceNo: 'INV-U1', term: 'Nov', amount: 1000, dueDate: '2026-11-10' });
+  const paid = await Fee.create({ schoolId: s._id, studentId: st._id, invoiceNo: 'INV-P1', term: 'Nov', amount: 1000, dueDate: '2026-11-10', paidAt: new Date() });
+
+  const srv = await new Promise((r) => { const x = createApp().listen(0, '127.0.0.1', () => r(x)); });
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const req = async (method, path, body) => {
+    const r = await fetch(base + path, { method, headers: { Authorization: `Bearer ${signToken(admin)}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    return { status: r.status, data: await r.json().catch(() => ({})) };
+  };
+  try {
+    assert.equal((await req('PATCH', `/api/students/${st._id}`, { name: 'Ali Khan', className: '2-B' })).status, 200);
+    assert.equal((await Student.findById(st._id).lean()).name, 'Ali Khan');
+    assert.equal((await req('DELETE', `/api/classes/${cls._id}`)).status, 200); // Class 1-A is now empty
+    assert.equal((await req('DELETE', `/api/fees/${paid._id}`)).status, 409);  // paid cannot be voided
+    assert.equal((await req('DELETE', `/api/fees/${unpaid._id}`)).status, 200);
+    const rst = await req('POST', `/api/users/${teacher._id}/reset-password`);
+    assert.equal(rst.status, 200);
+    assert.ok(rst.data.tempPassword);
+    assert.equal((await req('PATCH', `/api/users/${teacher._id}`, { active: false })).status, 200);
+    assert.equal((await User.findById(teacher._id).lean()).active, false);
+    assert.equal((await req('DELETE', `/api/students/${st._id}`)).status, 200);
+  } finally {
+    await new Promise((r) => srv.close(r));
+  }
 });

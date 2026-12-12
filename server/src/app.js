@@ -20,6 +20,8 @@ import ticketRoutes from './routes/tickets.js';
 import notificationRoutes from './routes/notifications.js';
 import parentRoutes from './routes/parent.js';
 import { auditRouter, bootstrapRouter } from './routes/misc.js';
+import chatRoutes from './routes/chat.js';
+import webhookRoutes from './routes/webhooks.js';
 
 export function createApp() {
   const app = express();
@@ -27,7 +29,8 @@ export function createApp() {
 
   app.use(helmet());                                              // safe default security headers
   app.use(cors({ origin: env.clientUrls }));                      // only YOUR frontend may call this API
-  app.use(express.json({ limit: '1mb' }));                        // read JSON bodies (max 1 MB)
+  // read JSON bodies (max 1 MB). We keep the exact raw bytes too: webhook signatures are computed over them.
+  app.use(express.json({ limit: '1mb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
   app.use(rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: 'draft-7', legacyHeaders: false }));
 
   app.get('/api/health', (_req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
@@ -37,6 +40,9 @@ export function createApp() {
   app.use('/api/auth/login', authLimiter);
   app.use('/api/auth/register-school', authLimiter);
   app.use('/api/auth', authRoutes);
+
+  // Chatwoot calls this itself (no login token): it proves who it is with a secret token + signature instead.
+  app.use('/api/webhooks', webhookRoutes);
 
   // Everything below needs a valid login token
   app.use('/api', requireAuth);
@@ -55,6 +61,7 @@ export function createApp() {
   app.use('/api/fees', feeRoutes);
   app.use('/api', curriculumRoutes);                              // /subjects /class-subjects /assessments /scores /curriculum
   app.use('/api/documents', documentRoutes);
+  app.use('/api/chat', chatRoutes);
   app.use('/api/comments', commentRoutes);
   app.use('/api/tickets', ticketRoutes);
   app.use('/api/notifications', notificationRoutes);

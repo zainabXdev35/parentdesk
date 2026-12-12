@@ -37,10 +37,11 @@ const useGo = () => {
 
 export default function TeacherStudents() {
   const setActiveNav = useGo();
-  const { summary } = useSchool();
+  const { summary, classes } = useSchool();
   const { flaggedOnly: flaggedOnlyFilter, setFlaggedOnly: setFlaggedOnlyFilter, setStudentModal: setSelectedStudentModal } = useTeacherUI();
   const [studentSearch, setStudentSearch] = useState('');
   const [studentClassFilter, setStudentClassFilter] = useState('All');
+  const classTabs = useMemo(() => ['All', ...classes.map((c) => c.id)], [classes]);
 
   const filteredAllStudents = useMemo(() => summary.allStudents.filter((st) => {
     const matchesClass = studentClassFilter === 'All' || st.classId === studentClassFilter;
@@ -56,14 +57,14 @@ export default function TeacherStudents() {
                   My Students
                 </h2>
                 <p className="text-[13px] text-[#6a8190] mt-0.5">
-                  All {summary.totalStudents} students across Class 8-A, Class 9-B, and Class 10-A
+                  All {summary.totalStudents} students across {classes.map((c) => c.id).join(', ') || 'your classes'}
                 </p>
               </div>
 
               {/* Search & Class / Flagged Filters */}
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  {['All', 'Class 8-A', 'Class 9-B', 'Class 10-A'].map((clsName) => (
+                  {classTabs.map((clsName) => (
                     <button
                       key={clsName}
                       type="button"

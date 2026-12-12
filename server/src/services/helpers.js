@@ -1,4 +1,7 @@
-import { AuditLog, Notification } from '../models/index.js';
+import { AuditLog, Notification, School } from '../models/index.js';
+
+// Tell every open screen of this school "something changed, reload" (for work that happens outside a normal request).
+export const touchSchool = (schoolId) => School.updateOne({ _id: schoolId }, { $inc: { dataVersion: 1 } }).catch(() => {});
 
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 

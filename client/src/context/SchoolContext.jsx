@@ -59,7 +59,7 @@ const avgIn = (d, student) => studentAverage(student.scores, assessmentsOf(class
 
 const T = `${TEACHER.name} (Teacher)`;
 const ADMIN = 'Sana Rehman (Admin)';
-const EMPTY = { classes: [], invoices: [], reminders: [], tickets: [], notifications: [], audit: [], automationLogs: [], documents: [], school: null };
+const EMPTY = { classes: [], invoices: [], reminders: [], tickets: [], notifications: [], audit: [], automationLogs: [], documents: [], conversations: [], analytics: { feeTrend: [], attTrend: [] }, school: null };
 
 export function SchoolProvider({ children }) {
   const { user } = useAuth();
@@ -129,7 +129,8 @@ export function SchoolProvider({ children }) {
   }, [classes, allStudents]);
 
   const pendingReminders = data.reminders.filter((r) => r.status === 'pending').length;
-  const openTickets = data.tickets.filter((t) => t.status === 'open').length;
+  // LIVE: "open tickets" are chat conversations waiting for a person (the assistant handed them over)
+  const openTickets = LIVE ? (data.conversations || []).filter((c) => c.status === 'human').length : data.tickets.filter((t) => t.status === 'open').length;
 
   // ── TEACHER actions ──
   const setAttendance = (classId, studentId, status) => {
@@ -265,9 +266,14 @@ export function SchoolProvider({ children }) {
     commit({ ...ref.current, documents: [doc, ...ref.current.documents] });
     setTimeout(() => {
       const d = ref.current;
-      commit(addAudit({ ...d, documents: d.documents.map((x) => (x.id === id ? { ...x, status: 'ready', pages: Math.max(1, Math.round(file.size / 3000)), chunks: Math.max(1, Math.round(file.size / 900)) } : x)) }, ADMIN, 'Uploaded document', doc.title));
+      commit(addAudit({ ...d, documents: d.documents.map((x) => (x.id === id ? { ...x, status: 'ready', indexing: true, pages: Math.max(1, Math.round(file.size / 3000)), chunks: Math.max(1, Math.round(file.size / 900)) } : x)) }, ADMIN, 'Uploaded document', doc.title));
+      setTimeout(() => { const d2 = ref.current; commit({ ...d2, documents: d2.documents.map((x) => (x.id === id ? { ...x, indexing: false, indexed: true } : x)) }); }, 1400); // "AI indexing" finishes
     }, 1800);
     return doc;
+  };
+  const reindexDocument = (id) => {
+    const d = ref.current; commit({ ...d, documents: d.documents.map((x) => (x.id === id ? { ...x, indexed: false, indexing: true, indexError: '' } : x)) });
+    setTimeout(() => { const d2 = ref.current; commit({ ...d2, documents: d2.documents.map((x) => (x.id === id ? { ...x, indexing: false, indexed: true } : x)) }); }, 1200);
   };
   const deleteDocument = (id) => { const d = ref.current; const doc = d.documents.find((x) => x.id === id); commit(addAudit({ ...d, documents: d.documents.filter((x) => x.id !== id) }, ADMIN, 'Deleted document', doc?.title || id)); };
   const setDocumentAudience = (id, audience) => { const d = ref.current; commit({ ...d, documents: d.documents.map((x) => (x.id === id ? { ...x, audience } : x)) }); };
@@ -290,6 +296,20 @@ export function SchoolProvider({ children }) {
 
   // ── PARENT actions ──
   const markRead = (studentIds) => { const d = ref.current; commit({ ...d, notifications: d.notifications.map((n) => (n.studentId === null || studentIds.includes(n.studentId) ? { ...n, unread: false } : n)) }); };
+
+  const updateStudent = (id, patch) => {
+    const d = ref.current;
+    commit(patchStudent(d, id, { name: patch.name, parent: patch.parentName, phone: patch.parentPhone }));
+  };
+  const deleteStudent = (id) => {
+    const d = ref.current;
+    commit({ ...d, classes: d.classes.map((c) => ({ ...c, students: c.students.filter((s) => s.id !== id) })) });
+  };
+  const voidInvoice = (id) => {
+    const d = ref.current;
+    commit({ ...d, invoices: d.invoices.filter((i) => i.id !== id) });
+  };
+  const downloadDocument = () => toast('Original file downloads are available in live mode with cloud storage.');
 
   const resetData = () => { localStorage.removeItem(KEY); commit(makeInitialData()); };
 
@@ -353,19 +373,22 @@ export function SchoolProvider({ children }) {
       await api.del(`/assessments/${assessmentId}`); await refresh();
     }),
 
-    // comments: drafts are saved as "review"; only an approved comment is ever visible to parents
-    draftComments: (classId) => {
-      const n = draftComments(classId); // optimistic local update, returns how many
-      const cls = classOf(classId);
-      Promise.all(cls.students.filter((s) => s.commentStatus === 'review').map((s) => api.put(`/comments/${s.id}`, { status: 'review', text: s.commentText }))).then(refresh).catch((e) => toast(e.message));
-      return n;
-    },
+    // comments: the SERVER asks the AI for drafts and saves them as "review". Only an approved comment is ever visible to parents.
+    draftComments: guard(async (classId) => {
+      const cls = classOf(classId); if (!cls) return 0;
+      const r = await api.post('/comments/draft', { classId: cls.dbId }); await refresh();
+      if (r.error) toast(r.error); else if (r.drafted) toast(`Generated ${r.drafted} AI comment draft${r.drafted === 1 ? '' : 's'} for ${classId}`);
+      return r.drafted || 0;
+    }),
     draftOne: guard(async (studentId) => {
-      draftOne(studentId);
-      await api.put(`/comments/${studentId}`, { status: 'review', text: studentIn(studentId).commentText }); await refresh();
+      const r = await api.post('/comments/draft', { studentIds: [studentId], force: true }); await refresh();
+      if (r.error) toast(r.error);
     }),
     commentAction: guard(async (student, action) => {
-      if (action === 'regenerate') { dirty.current.add(`cm:${student.id}`); return commentAction(student, action); }
+      if (action === 'regenerate') {
+        const r = await api.post('/comments/draft', { studentIds: [student.id], force: true });
+        dirty.current.delete(`cm:${student.id}`); await refresh(); if (r.error) toast(r.error); return;
+      }
       await api.put(`/comments/${student.id}`, { status: action, text: studentIn(student.id)?.commentText });
       dirty.current.delete(`cm:${student.id}`); await refresh();
       toast(action === 'approved' ? `Comment for ${first(student.name)} approved. The parent has been notified.` : `Draft for ${first(student.name)} moved to Rejected`);
@@ -376,6 +399,8 @@ export function SchoolProvider({ children }) {
       const r = await api.post('/students', { name: f.name, className: f.classId, parentName: f.parent, parentPhone: f.phone, parentEmail: f.email || '' });
       await refresh(); return { ok: true, credentials: r.credentials ? [r.credentials] : [] };
     }),
+    updateStudent: guard(async (id, patch) => { await api.patch(`/students/${id}`, patch); await refresh(); return true; }),
+    deleteStudent: guard(async (id) => { await api.del(`/students/${id}`); await refresh(); return true; }),
     // LIVE: pass the CSV File itself (the server reads it properly, including quoted commas)
     importStudents: guard(async (fileOrRows) => {
       let r;
@@ -387,6 +412,10 @@ export function SchoolProvider({ children }) {
     markInvoicePaid: guard(async (id) => {
       const inv = ref.current.invoices.find((i) => i.id === id); if (!inv) return;
       await api.patch(`/fees/${inv.dbId}/pay`); await refresh();
+    }),
+    voidInvoice: guard(async (id) => {
+      const inv = ref.current.invoices.find((i) => i.id === id); if (!inv) return false;
+      await api.del(`/fees/${inv.dbId}`); await refresh(); return true;
     }),
     replyTicket: guard(async (id, text) => {
       const tk = ref.current.tickets.find((x) => x.id === id); if (!tk) return;
@@ -401,6 +430,11 @@ export function SchoolProvider({ children }) {
       return doc;
     }),
     deleteDocument: guard(async (id) => { await api.del(`/documents/${id}`); await refresh(); }),
+    downloadDocument: guard(async (id) => {
+      const r = await api.get(`/documents/${id}/download`);
+      if (r?.url) window.open(r.url, '_blank', 'noopener,noreferrer');
+    }),
+    reindexDocument: guard(async (id) => { await api.post(`/documents/${id}/reindex`); await refresh(); }),
     setDocumentAudience: guard(async (id, audience) => { await api.patch(`/documents/${id}`, { audience }); await refresh(); }),
 
     // parent
@@ -416,8 +450,8 @@ export function SchoolProvider({ children }) {
     ...data, classes, loading: LIVE && !!user && loadedFor !== user.id, refresh, allStudents, summary, pendingReminders, openTickets, toast, resetData,
     setAttendance, unlockAttendance, submitAttendance, draftComments, draftOne, commentAction, updateCommentText,
     editScore, saveMarks, addAssessment, removeAssessment,
-    addStudent, importStudents, markInvoicePaid, updateReminder, approveReminder, rejectReminder,
-    uploadDocument, deleteDocument, setDocumentAudience, addTicket, replyTicket, markRead,
+    addStudent, updateStudent, deleteStudent, importStudents, markInvoicePaid, voidInvoice, updateReminder, approveReminder, rejectReminder,
+    uploadDocument, deleteDocument, downloadDocument, setDocumentAudience, reindexDocument, addTicket, replyTicket, markRead,
     ...live, // in live mode these replace the demo versions above
   };
 

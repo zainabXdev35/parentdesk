@@ -28,7 +28,8 @@ Demo login: pick **Admin**, **Teacher** or **Parent**, any email + a 4+ characte
 | Admin | `/admin/reminders` | Approve / edit / reject AI-drafted reminders |
 | Admin | `/admin/documents` | Knowledge Base: upload PDF/TXT/MD, choose who may be told what, delete |
 | Admin | `/admin/setup` | Plan usage, teachers, classes, **subjects and who teaches them**, assessments, invoices |
-| Admin | `/admin/tickets` | Escalated chatbot questions + reply |
+| Admin | `/admin/tickets` | Demo: escalated questions. **Live: Conversations**, what the assistant handled and what needs a person (the replying happens in Chatwoot) |
+| Admin | `/admin/assistant` | What is connected, plus a console to try the assistant before parents do (live mode) |
 | Admin | `/admin/audit` | Audit log |
 | Teacher | `/teacher` | Dashboard (class averages, flagged students, today's attendance status) |
 | Teacher | `/teacher/attendance` | Mark Present/Absent/Late per class, submit (triggers parent alerts) |
@@ -39,7 +40,7 @@ Demo login: pick **Admin**, **Teacher** or **Parent**, any email + a 4+ characte
 | Parent | `/parent/attendance` | Monthly calendar |
 | Parent | `/parent/fees` | Invoices and status |
 | Parent | `/parent/progress` | Each subject against the class average, every assessment, approved teacher comment |
-| Parent | `/parent/assistant` | RAG chatbot UI with sources + ticket fallback |
+| Parent | `/parent/assistant` | Live: opens the **Chatwoot** chat bubble (the chat interface is Chatwoot's, not ours). Demo: a small built-in demo |
 | Parent | `/parent/notifications` | WhatsApp/SMS/email history |
 
 ## Connecting the backend
