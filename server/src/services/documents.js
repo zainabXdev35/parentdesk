@@ -3,7 +3,6 @@ import { PDFParse } from 'pdf-parse';
 import { DocChunk, Document } from '../models/index.js';
 import { HttpError } from '../utils/errors.js';
 import { chunkText } from '../utils/chunk.js';
-import { isStorageConfigured, uploadRawBuffer } from './storage.js';
 
 // "01_Student_Handbook_2026.pdf" → "Student Handbook 2026"
 export const tidyTitle = (name) => name.replace(/\.[^.]+$/, '').replace(/^\d+[\s_.-]+/, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -36,16 +35,7 @@ export async function ingestDocument({ schoolId, userId, file, audience = 'paren
     for (const p of pages) for (const text of chunkText(p.text)) chunks.push({ schoolId, documentId: doc._id, audience, index: chunks.length, page: p.page, text });
     if (chunks.reduce((n, c) => n + c.text.length, 0) < 20) throw new Error('No readable text found. Scanned images are not supported yet; upload a text-based PDF.');
     await DocChunk.insertMany(chunks);
-    let cloudinaryPublicId = '';
-    if (isStorageConfigured()) {
-      try {
-        const stored = await uploadRawBuffer({ buffer: file.buffer, schoolId, filename: file.originalname });
-        if (stored?.publicId) cloudinaryPublicId = stored.publicId;
-      } catch (storageErr) {
-        console.warn('Cloudinary document upload skipped:', storageErr.message);
-      }
-    }
-    Object.assign(doc, { status: 'ready', pages: pages.length, chunkCount: chunks.length, cloudinaryPublicId });
+    Object.assign(doc, { status: 'ready', pages: pages.length, chunkCount: chunks.length });
   } catch (e) {
     if (e instanceof HttpError && e.status === 400) { await doc.deleteOne(); throw e; } // wrong file type: keep no record
     Object.assign(doc, { status: 'failed', error: e.message || 'Could not read this file.' });

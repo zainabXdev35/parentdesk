@@ -1,3 +1,70 @@
+# # Chatwoot (the chat interface) for your own computer. Based on Chatwoot's published production compose file.
+# # NOTE: written from Chatwoot's documentation; I could not run Docker where this was prepared, so if a step
+# # differs on your machine, compare with the current official file at github.com/chatwoot/chatwoot
+# # (docker-compose.production.yaml) and follow ../../docs/CHATWOOT_SETUP.md.
+# #
+# #   cd infra/chatwoot
+# #   copy .env.example .env          (then edit it: see the comments inside)
+# #   docker compose run --rm rails bundle exec rails db:chatwoot_prepare
+# #   docker compose up -d
+# #   → open http://localhost:3000
+
+# x-chatwoot: &chatwoot
+#   image: chatwoot/chatwoot:latest
+#   env_file: .env
+#   volumes:
+#     - storage_data:/app/storage
+#   # lets Chatwoot call a server running on YOUR computer at http://host.docker.internal:5000 (needed on Linux; Docker Desktop has it already)
+#   extra_hosts:
+#     - "host.docker.internal:host-gateway"
+
+# services:
+#   rails:
+#     <<: *chatwoot
+#     depends_on: [postgres, redis]
+#     ports:
+#       - "127.0.0.1:3000:3000"
+#     environment:
+#       - NODE_ENV=production
+#       - RAILS_ENV=production
+#       - INSTALLATION_ENV=docker
+#     entrypoint: docker/entrypoints/rails.sh
+#     command: ["bundle", "exec", "rails", "s", "-p", "3000", "-b", "0.0.0.0"]
+#     restart: unless-stopped
+
+#   sidekiq:                       # the background worker: this is what actually sends webhooks to ParentDesk
+#     <<: *chatwoot
+#     depends_on: [postgres, redis]
+#     environment:
+#       - NODE_ENV=production
+#       - RAILS_ENV=production
+#       - INSTALLATION_ENV=docker
+#     command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml"]
+#     restart: unless-stopped
+
+#   postgres:                      # must be the pgvector build: Chatwoot needs that extension
+#     image: pgvector/pgvector:pg16
+#     restart: unless-stopped
+#     volumes:
+#       - postgres_data:/var/lib/postgresql/data
+#     environment:
+#       - POSTGRES_DB=chatwoot
+#       - POSTGRES_USER=postgres
+#       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+
+#   redis:
+#     image: redis:alpine
+#     restart: unless-stopped
+#     env_file: .env
+#     command: ["sh", "-c", "redis-server --requirepass \"$$REDIS_PASSWORD\""]
+#     volumes:
+#       - redis_data:/data
+
+# volumes:
+#   storage_data:
+#   postgres_data:
+#   redis_data:
+
 # Chatwoot (the chat interface) for your own computer. Based on Chatwoot's published production compose file.
 # NOTE: written from Chatwoot's documentation; I could not run Docker where this was prepared, so if a step
 # differs on your machine, compare with the current official file at github.com/chatwoot/chatwoot

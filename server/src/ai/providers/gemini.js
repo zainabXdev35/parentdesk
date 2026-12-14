@@ -14,7 +14,6 @@ export function createGeminiProvider(cfg = env) {
   const headers = { 'x-goog-api-key': cfg.geminiApiKey, 'Content-Type': 'application/json' };
   let modelPromise = null;
   let minimalEmbed = false;   // set if Google rejects our optional embedding settings
-  let effectiveDims = cfg.embeddingDims;
 
   async function call(path, { method = 'POST', body, tries = 4 } = {}) {
     let wait = cfg.aiRetryMs;
@@ -55,7 +54,7 @@ export function createGeminiProvider(cfg = env) {
   }
 
   return {
-    name: 'gemini', embeddingModel: cfg.embeddingModel, get dims() { return effectiveDims; }, minScore: cfg.aiMinScore ?? 0.55,
+    name: 'gemini', embeddingModel: cfg.embeddingModel, dims: cfg.embeddingDims, minScore: cfg.aiMinScore ?? 0.55,
     get model() { return cfg.llmModel === 'auto' ? '(auto)' : cfg.llmModel; },
     resolveModel,
 
@@ -72,7 +71,6 @@ export function createGeminiProvider(cfg = env) {
         try { r = await call(`/models/${cfg.embeddingModel}:batchEmbedContents`, { body: build(minimalEmbed) }); }
         catch (e) { if (e.code === 'bad_request' && !minimalEmbed) { minimalEmbed = true; r = await call(`/models/${cfg.embeddingModel}:batchEmbedContents`, { body: build(true) }); } else throw e; }
         if (!r.embeddings || r.embeddings.length !== batch.length) throw new AiError('Gemini returned an unexpected embeddings response.', 'bad_response');
-        if (r.embeddings[0]?.values?.length) effectiveDims = r.embeddings[0].values.length;
         out.push(...r.embeddings.map((e) => e.values));
       }
       return out;

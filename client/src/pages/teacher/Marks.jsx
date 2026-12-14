@@ -13,10 +13,8 @@ export default function TeacherMarks() {
   const { setSelectedClassId, currentClassObj, setCommentTab } = useTeacherUI();
   const [pickedSubject, setPickedSubject] = useState(null);
   const [adding, setAdding] = useState({ name: '', max: '20' });
-  const [draftingId, setDraftingId] = useState(null);
 
-  if (!currentClassObj) return null;
-  const subjects = currentClassObj.subjects ?? [];
+  const subjects = currentClassObj.subjects;
   const subject = subjects.find((s) => s.id === pickedSubject) ?? subjects.find((s) => s.canEdit) ?? subjects[0];
 
   const submitNew = (e) => {
@@ -109,8 +107,8 @@ export default function TeacherMarks() {
                     ))}
                     <td className="px-3 py-2.5 font-semibold text-[#136a54]">{fmtPct(studentAverage(st.scores, subject.assessments))}</td>
                     <td className="px-3 py-2 text-right">
-                      <button type="button" disabled={draftingId === st.id} onClick={async () => { setDraftingId(st.id); try { await draftOne(st.id); setCommentTab('review'); navigate('/teacher/comments'); } finally { setDraftingId(null); } }}
-                        className="text-[12px] font-semibold text-[#178466] hover:underline disabled:opacity-50 inline-flex items-center gap-1"><Sparkles className="w-3 h-3" /> {draftingId === st.id ? 'Drafting…' : 'Draft comment'}</button>
+                      <button type="button" onClick={() => { draftOne(st.id); setCommentTab('review'); navigate('/teacher/comments'); }}
+                        className="text-[12px] font-semibold text-[#178466] hover:underline inline-flex items-center gap-1"><Sparkles className="w-3 h-3" /> Draft comment</button>
                     </td>
                   </tr>
                 ))}

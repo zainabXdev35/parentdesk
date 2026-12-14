@@ -7,13 +7,14 @@ import { HttpError } from '../utils/errors.js';
 import { todayISO } from '../utils/dates.js';
 import { assertTeacherOfClass } from '../services/access.js';
 import { logAudit, notifyAbout } from '../services/helpers.js';
+import { triggerAbsenceAutomation } from '../services/automation.js';
 
 const router = Router();
 router.use(requireRole('admin', 'teacher'));
 
 router.get('/class/:classId', async (req, res) => {
   const cls = await assertTeacherOfClass(req.user, req.params.classId);
-  const date = todayISO(new Date(), req.school?.timezone);
+  const date = todayISO();
   const [records, session] = await Promise.all([
     Attendance.find({ schoolId: req.user.schoolId, classId: cls._id, date }).lean(),
     AttendanceSession.findOne({ schoolId: req.user.schoolId, classId: cls._id, date }).lean(),
@@ -29,7 +30,7 @@ router.post('/submit', validate(z.object({
   const { classId, records } = req.body;
   const cls = await assertTeacherOfClass(req.user, classId);
   const schoolId = req.user.schoolId;
-  const date = todayISO(new Date(), req.school?.timezone);
+  const date = todayISO();
 
   const students = await Student.find({ schoolId, classId: cls._id }).lean();
   const byId = new Map(students.map((s) => [String(s._id), s]));
@@ -57,7 +58,8 @@ router.post('/submit', validate(z.object({
       type: 'absence', title: 'Absence alert',
       body: `${student.name.split(' ')[0]} was marked absent today.${total >= 3 ? ` This is absence #${total}; the school administration has been notified.` : ''}`,
     });
-    // AUTOMATION PHASE: call the n8n "absence" webhook here so WhatsApp/email goes out too.
+    // Trigger the n8n Absence Alerts workflow without blocking attendance submission if n8n is offline.
+    triggerAbsenceAutomation({ schoolId, classId: cls._id, className: cls.name, student, date, totalAbsences: total, markedBy: req.user }).catch(() => {});
   }
 
   await AttendanceSession.updateOne({ classId: cls._id, date }, { $set: { schoolId, submittedBy: req.user.id, submittedAt: new Date() } }, { upsert: true });

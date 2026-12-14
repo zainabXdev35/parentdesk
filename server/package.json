@@ -8,7 +8,7 @@
     "start": "node src/server.js",
     "seed": "node scripts/seed.js",
     "smoke": "node scripts/smoke-test.js",
-    "test": "node --test scripts/unit.test.js scripts/ai.test.js scripts/chat.test.js",
+    "test": "node --test scripts/unit.test.js scripts/ai.test.js scripts/chat.test.js scripts/automation.test.js",
     "migrate": "node scripts/migrate-v2.js",
     "create-superadmin": "node scripts/create-superadmin.js",
     "index": "node scripts/index-documents.js",
@@ -17,7 +17,6 @@
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
-    "cloudinary": "^2.11.0",
     "cors": "^2.8.6",
     "csv-parse": "^7.0.3",
     "dotenv": "^18.0.10",
@@ -27,6 +26,7 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.1",
     "multer": "^2.5.0",
+    "nodemailer": "^10.6.4",
     "pdf-parse": "^2.4.5",
     "zod": "^4.6.7"
   },

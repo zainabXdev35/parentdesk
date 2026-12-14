@@ -14,7 +14,7 @@ export default function Schools() {
   const [form, setForm] = useState({ plan: 'trial', trialDays: 14, expiresInDays: 30, note: '' });
   const [fresh, setFresh] = useState(null);
   const [chatFor, setChatFor] = useState(null);
-  const [cf, setCf] = useState({ accountId: '', websiteToken: '', hmacToken: '', botToken: '', baseUrl: '', publicUrl: '' });
+  const [cf, setCf] = useState({ accountId: '', websiteToken: '', hmacToken: '', botToken: '', baseUrl: '' });
   const [toast, show] = useToast();
 
   const load = useCallback(async () => {
@@ -29,7 +29,7 @@ export default function Schools() {
     try { const r = await api.post('/platform/invites', { plan: form.plan, trialDays: Number(form.trialDays), expiresInDays: Number(form.expiresInDays) || undefined, note: form.note || undefined }); setFresh(r.code); await load(); }
     catch (err) { show(err.message); }
   };
-  const openChat = (s) => { setChatFor(s); setCf({ accountId: s.chat?.accountId || '', websiteToken: '', hmacToken: '', botToken: '', baseUrl: s.chat?.baseUrl || '', publicUrl: s.chat?.publicUrl || '' }); };
+  const openChat = (s) => { setChatFor(s); setCf({ accountId: s.chat?.accountId || '', websiteToken: '', hmacToken: '', botToken: '', baseUrl: s.chat?.baseUrl || '' }); };
   const saveChat = async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(Object.entries(cf).filter(([, v]) => v.trim() !== '')); // blank = leave as it is (tokens are write-only)
@@ -121,8 +121,6 @@ export default function Schools() {
             <div><label className="label" htmlFor="cf2">Website inbox token {chatFor.chat?.configured && <span className="normal-case text-slate-400">(saved)</span>}</label><input id="cf2" className="input font-mono" autoComplete="off" value={cf.websiteToken} onChange={(e) => setCf({ ...cf, websiteToken: e.target.value })} /></div>
             <div><label className="label" htmlFor="cf3">Inbox identity-validation (HMAC) token {chatFor.chat?.configured && <span className="normal-case text-slate-400">(saved)</span>}</label><input id="cf3" type="password" className="input font-mono" autoComplete="off" value={cf.hmacToken} onChange={(e) => setCf({ ...cf, hmacToken: e.target.value })} /></div>
             <div><label className="label" htmlFor="cf4">Agent bot token (only if this school has its own bot) {chatFor.chat?.hasBotToken && <span className="normal-case text-slate-400">(saved)</span>}</label><input id="cf4" type="password" className="input font-mono" autoComplete="off" value={cf.botToken} onChange={(e) => setCf({ ...cf, botToken: e.target.value })} /></div>
-            <div><label className="label" htmlFor="cf5">Chatwoot server URL (optional override)</label><input id="cf5" className="input" placeholder="https://chatwoot.example.com" value={cf.baseUrl} onChange={(e) => setCf({ ...cf, baseUrl: e.target.value })} /></div>
-            <div><label className="label" htmlFor="cf6">Chatwoot public widget URL (optional override)</label><input id="cf6" className="input" placeholder="https://chatwoot.example.com" value={cf.publicUrl} onChange={(e) => setCf({ ...cf, publicUrl: e.target.value })} /></div>
             <div className="flex justify-end gap-2 pt-1"><button type="button" className="btn-ghost" onClick={() => setChatFor(null)}>Cancel</button><button className="btn-primary">Save</button></div>
           </form>
         </Modal>

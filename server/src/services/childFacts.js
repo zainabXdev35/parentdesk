@@ -33,7 +33,7 @@ export function renderChildLines({ student, className, teachers, today, todaySta
 }
 
 export async function childFactsForParent(user) {
-  const schoolId = user.schoolId; const today = todayISO(new Date(), user.timezone); const month = today.slice(0, 7);
+  const schoolId = user.schoolId; const today = todayISO(); const month = today.slice(0, 7);
   const links = await ParentLink.find({ schoolId, parentId: user.id }).lean();
   if (!links.length) return [];
   const students = await Student.find({ schoolId, _id: { $in: links.map((l) => l.studentId) } }).lean();

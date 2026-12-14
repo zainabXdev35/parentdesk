@@ -239,8 +239,6 @@ export const Document = model('Document', new Schema({
   indexing: { type: Boolean, default: false },         // an indexing job is running right now
   indexModel: { type: String, default: '' },           // which embedding model/size made the vectors (re-index when it changes)
   indexError: { type: String, default: '' },
-  cloudinaryPublicId: { type: String, default: '' },   // optional persistent file in Cloudinary
-  cloudinaryResourceType: { type: String, default: 'raw' },
   uploadedBy: ObjectId,
 }, opts));
 
@@ -290,3 +288,49 @@ export async function nextSeq(schoolId, key) {
   const c = await Counter.findOneAndUpdate({ schoolId, key }, { $inc: { seq: 1 } }, { upsert: true, returnDocument: 'after' });
   return c.seq;
 }
+
+// ── Automation Layer: Fee reminder approval queue & n8n workflow logs ──
+export const Reminder = model('Reminder', (() => {
+  const s = new Schema({
+    ...tenant,
+    feeId: { type: ObjectId, ref: 'Fee', required: true },
+    studentId: { type: ObjectId, ref: 'Student', required: true },
+    parentId: { type: ObjectId, ref: 'User', default: null },
+    studentName: { type: String, required: true },
+    className: { type: String, default: '' },
+    parentName: { type: String, default: '' },
+    parentPhone: { type: String, default: '' },
+    parentEmail: { type: String, default: '' },
+    invoiceNo: { type: String, required: true },
+    term: { type: String, required: true },
+    amount: { type: Number, required: true, min: 0 },
+    dueDate: { type: String, required: true },
+    daysOverdue: { type: Number, default: 0 },
+    draft: { type: String, required: true, maxlength: 2000 },
+    channel: { type: String, enum: ['WhatsApp', 'SMS', 'Email'], default: 'WhatsApp' },
+    status: { type: String, enum: ['pending', 'sent', 'rejected'], default: 'pending' },
+    approvedBy: { type: ObjectId, default: null },
+    approvedAt: { type: Date, default: null },
+    sentAt: { type: Date, default: null },
+    deliveryError: { type: String, default: '' },
+    externalMessageId: { type: String, default: '' },
+  }, opts);
+  s.index({ schoolId: 1, status: 1, createdAt: -1 });
+  s.index({ schoolId: 1, feeId: 1 });
+  return s;
+})());
+
+export const AutomationLog = model('AutomationLog', (() => {
+  const s = new Schema({
+    ...tenant,
+    workflow: { type: String, enum: ['fee_reminders', 'absence_alerts'], required: true },
+    type: { type: String, enum: ['alert', 'flag', 'reminder', 'error'], required: true },
+    channel: { type: String, default: '' },
+    studentId: { type: ObjectId, ref: 'Student', default: null },
+    text: { type: String, required: true },
+    status: { type: String, enum: ['success', 'skipped', 'failed'], default: 'success' },
+    meta: { type: Schema.Types.Mixed, default: {} },
+  }, opts);
+  s.index({ schoolId: 1, createdAt: -1 });
+  return s;
+})());

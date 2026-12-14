@@ -2,16 +2,14 @@ import { Link } from 'react-router-dom';
 import { Users, Wallet, AlertTriangle, LifeBuoy, ArrowRight, BellRing, CalendarCheck } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Card, PageHeader, StatCard, Badge } from '../../components/ui.jsx';
-import { attTrend as demoAttTrend, feeTrend as demoFeeTrend, pkr } from '../../data/mock.js';
+import { attTrend, feeTrend, pkr } from '../../data/mock.js';
 import { useSchool } from '../../context/SchoolContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { LIVE, TERM } from '../../config.js';
+import { TERM } from '../../config.js';
 
 export default function Dashboard() {
-  const { summary, invoices, audit, classes, pendingReminders, openTickets, analytics } = useSchool();
+  const { summary, invoices, audit, classes, pendingReminders, openTickets } = useSchool();
   const { user } = useAuth();
-  const feeData = LIVE ? (analytics?.feeTrend ?? []) : demoFeeTrend;
-  const attData = LIVE ? (analytics?.attTrend ?? []) : demoAttTrend;
   const cur = invoices.filter((i) => i.term === TERM);
   const nov = cur.length ? cur : invoices;
   const sum = (st) => nov.filter((i) => i.status === st).reduce((a, i) => a + i.amount, 0);
@@ -30,23 +28,19 @@ export default function Dashboard() {
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        <Card title={LIVE ? 'Fee collection (PKR)' : 'Fee collection (PKR millions)'} className="lg:col-span-2">
+        <Card title="Fee collection (PKR millions)" className="lg:col-span-2">
           <div className="h-64">
-            {feeData.length === 0 ? (
-              <p className="py-20 text-center text-sm text-slate-400">No fee invoices recorded yet.</p>
-            ) : (
-              <ResponsiveContainer>
-                <BarChart data={feeData} barGap={4}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e8eeec" />
-                  <XAxis dataKey="m" tickLine={false} axisLine={false} fontSize={12} />
-                  <YAxis tickLine={false} axisLine={false} fontSize={12} width={LIVE ? 46 : 30} tickFormatter={LIVE ? (v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : v) : undefined} />
-                  <Tooltip cursor={{ fill: '#f4f7f6' }} formatter={LIVE ? (v) => pkr(v) : undefined} />
-                  <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
-                  <Bar dataKey="collected" name="Collected" fill="#1f9d7a" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="pending" name="Pending" fill="#f5b942" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
+            <ResponsiveContainer>
+              <BarChart data={feeTrend} barGap={4}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e8eeec" />
+                <XAxis dataKey="m" tickLine={false} axisLine={false} fontSize={12} />
+                <YAxis tickLine={false} axisLine={false} fontSize={12} width={30} />
+                <Tooltip cursor={{ fill: '#f4f7f6' }} />
+                <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
+                <Bar dataKey="collected" name="Collected" fill="#1f9d7a" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="pending" name="Pending" fill="#f5b942" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         </Card>
 
@@ -72,16 +66,12 @@ export default function Dashboard() {
             })}
           </ul>
           <div className="mt-4 h-28">
-            {attData.length === 0 ? (
-              <p className="py-8 text-center text-xs text-slate-400">Attendance trend will appear after classes are marked.</p>
-            ) : (
-              <ResponsiveContainer>
-                <LineChart data={attData}>
-                  <XAxis dataKey="w" hide /><YAxis domain={[0, 100]} hide /><Tooltip />
-                  <Line type="monotone" dataKey="pct" name="School-wide %" stroke="#1f9d7a" strokeWidth={3} dot={false} />
-                </LineChart>
-              </ResponsiveContainer>
-            )}
+            <ResponsiveContainer>
+              <LineChart data={attTrend}>
+                <XAxis dataKey="w" hide /><YAxis domain={[80, 100]} hide /><Tooltip />
+                <Line type="monotone" dataKey="pct" name="School-wide %" stroke="#1f9d7a" strokeWidth={3} dot={false} />
+              </LineChart>
+            </ResponsiveContainer>
           </div>
         </Card>
 

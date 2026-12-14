@@ -105,7 +105,7 @@ export default function AppShell() {
           <label className="flex items-center gap-2 text-sm">
             <span className="hidden text-slate-500 sm:inline">Child</span>
             <select className="input !w-auto !py-2 font-semibold" value={childId ?? kids[0]?.id} onChange={(e) => setChildId(e.target.value)}>
-              {kids.map((k) => <option key={k.id} value={k.id}>{k.name} · {k.classId}</option>)}
+              {kids.map((k) => <option key={k.id} value={k.id}>{k.name} · {k.cls}</option>)}
             </select>
           </label>
         )}

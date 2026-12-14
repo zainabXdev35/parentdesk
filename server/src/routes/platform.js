@@ -10,7 +10,6 @@ import { PLANS, limitsFor, planNames } from '../config/plans.js';
 import { currentCounts } from '../services/limits.js';
 import { getUsage } from '../services/usage.js';
 import { lockReason } from '../middleware/auth.js';
-import { encryptSecret } from '../utils/crypto.js';
 
 const router = Router();
 router.use(requireRole('superadmin'));
@@ -19,8 +18,8 @@ const schoolShape = async (s) => {
   const admin = await User.findOne({ schoolId: s._id, role: 'admin' }).sort({ createdAt: 1 }).select('name email').lean();
   return {
     id: String(s._id), name: s.name, plan: s.plan, status: s.status, locked: lockReason(s), trialEndsAt: s.trialEndsAt, limits: s.limits, createdAt: s.createdAt,
-    admin: admin ? { name: admin.name, email: admin.email } : null, counts: await currentCounts(s._id), usage: await getUsage(s._id, s.timezone),
-    chat: { configured: !!(s.chat?.accountId && s.chat?.websiteToken && s.chat?.hmacToken), accountId: s.chat?.accountId || '', hasBotToken: !!s.chat?.botToken, baseUrl: s.chat?.baseUrl || '', publicUrl: s.chat?.publicUrl || '' }, // secrets are never sent back
+    admin: admin ? { name: admin.name, email: admin.email } : null, counts: await currentCounts(s._id), usage: await getUsage(s._id),
+    chat: { configured: !!(s.chat?.accountId && s.chat?.websiteToken && s.chat?.hmacToken), accountId: s.chat?.accountId || '', hasBotToken: !!s.chat?.botToken, baseUrl: s.chat?.baseUrl || '' }, // secrets are never sent back
   };
 };
 
@@ -65,10 +64,7 @@ router.patch('/schools/:id/chat', validate(z.object({
   const school = await School.findById(req.params.id);
   if (!school) throw notFound('School');
   const next = { ...(school.chat || {}) };
-  for (const [k, v] of Object.entries(req.body)) {
-    if (v === '') delete next[k];
-    else if (v !== undefined) next[k] = ['hmacToken', 'botToken'].includes(k) ? encryptSecret(v) : v;
-  } // empty string clears a field
+  for (const [k, v] of Object.entries(req.body)) { if (v === '') delete next[k]; else if (v !== undefined) next[k] = v; } // empty string clears a field
   school.chat = next; school.markModified('chat'); school.dataVersion += 1;
   await school.save();
   await AuditLog.create({ schoolId: school._id, userId: req.user.id, userLabel: 'ParentDesk (Platform)', action: 'Chat settings updated', target: Object.keys(req.body).join(', ') });

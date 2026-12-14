@@ -2,11 +2,11 @@ import { Router } from 'express';
 import { z } from 'zod';
 import multer from 'multer';
 import { parse } from 'csv-parse/sync';
-import { Attendance, Class, Comment, Fee, ParentLink, Score, Student } from '../models/index.js';
+import { Class, Student } from '../models/index.js';
 import { requireRole } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
-import { HttpError, notFound } from '../utils/errors.js';
-import { createStudent, findOrCreateClass } from '../services/students.js';
+import { HttpError } from '../utils/errors.js';
+import { createStudent } from '../services/students.js';
 import { logAudit } from '../services/helpers.js';
 
 const router = Router();
@@ -70,45 +70,6 @@ router.post('/import', requireRole('admin'), upload.single('file'), async (req, 
   }
   await logAudit(req.user, 'Imported students', `${result.created} rows`);
   res.json(result);
-});
-
-router.patch('/:id', requireRole('admin'), validate(z.object({
-  name: z.string().trim().min(1).max(80).optional(),
-  className: z.string().trim().min(1).max(40).optional(),
-  parentName: z.string().trim().max(80).optional(),
-  parentPhone: z.string().trim().max(30).optional(),
-})), async (req, res) => {
-  const student = await Student.findOne({ _id: req.params.id, schoolId: req.user.schoolId });
-  if (!student) throw notFound('Student');
-  if (req.body.name !== undefined) student.name = req.body.name;
-  if (req.body.parentName !== undefined) student.parentName = req.body.parentName;
-  if (req.body.parentPhone !== undefined) student.parentPhone = req.body.parentPhone;
-  if (req.body.className) {
-    const cls = await findOrCreateClass(req.user.schoolId, req.body.className);
-    if (String(cls._id) !== String(student.classId)) {
-      const last = await Student.findOne({ schoolId: req.user.schoolId, classId: cls._id }).sort({ roll: -1 }).lean();
-      student.classId = cls._id;
-      student.roll = (last?.roll || 0) + 1;
-    }
-  }
-  await student.save();
-  await logAudit(req.user, 'Updated student', student.name);
-  res.json({ ok: true, id: String(student._id) });
-});
-
-router.delete('/:id', requireRole('admin'), async (req, res) => {
-  const student = await Student.findOne({ _id: req.params.id, schoolId: req.user.schoolId });
-  if (!student) throw notFound('Student');
-  await Promise.all([
-    ParentLink.deleteMany({ schoolId: req.user.schoolId, studentId: student._id }),
-    Attendance.deleteMany({ schoolId: req.user.schoolId, studentId: student._id }),
-    Score.deleteMany({ schoolId: req.user.schoolId, studentId: student._id }),
-    Comment.deleteMany({ schoolId: req.user.schoolId, studentId: student._id }),
-    Fee.deleteMany({ schoolId: req.user.schoolId, studentId: student._id }),
-  ]);
-  await student.deleteOne();
-  await logAudit(req.user, 'Deleted student', student.name);
-  res.json({ ok: true });
 });
 
 export default router;

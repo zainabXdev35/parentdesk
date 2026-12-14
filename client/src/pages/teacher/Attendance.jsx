@@ -40,7 +40,6 @@ export default function TeacherAttendance() {
   const { classes: classesData, automationLogs, setAttendance: handleSetStudentAttendance,
     unlockAttendance: handleUnlockAttendanceEdit, submitAttendance: handleSubmitClassAttendance } = useSchool();
   const { selectedClassId, setSelectedClassId, currentClassObj } = useTeacherUI();
-  if (!currentClassObj) return null;
   return (
             <div className="space-y-5">
               <div>

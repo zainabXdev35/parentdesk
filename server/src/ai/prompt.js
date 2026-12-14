@@ -38,3 +38,24 @@ export function buildCommentPrompt({ firstName, avg, absences, subjectLines }) {
     prompt: `TASK: TEACHER_COMMENT\nSTUDENT_FIRST_NAME: ${oneLine(firstName, 40)}\nOVERALL_AVERAGE: ${avg ?? 'none'}\nABSENCES: ${absences}\nSUBJECTS:\n${subjectLines.map((l) => oneLine(l, 200)).join('\n') || '(no marks yet)'}\n\nWrite the comment now.`,
   };
 }
+
+// For automated fee-reminder drafts (plain text out, reviewed by Admin before sending)
+export function buildFeeReminderPrompt({ schoolName, studentName, className, parentName, term, amount, dueDateLabel, daysOverdue, channel }) {
+  return {
+    system: 'You write polite, respectful school fee reminder messages to parents. Use only the facts provided. Plain text, no markdown, at most 75 words. Include the exact student name, term, amount, and due date.',
+    prompt: [
+      'TASK: FEE_REMINDER',
+      `SCHOOL_NAME: ${oneLine(schoolName, 80)}`,
+      `PARENT_NAME: ${oneLine(parentName || 'Parent', 60)}`,
+      `STUDENT_NAME: ${oneLine(studentName, 60)}`,
+      `CLASS_NAME: ${oneLine(className || '', 40)}`,
+      `TERM: ${oneLine(term, 40)}`,
+      `AMOUNT: PKR ${Number(amount).toLocaleString('en-US')}`,
+      `DUE_DATE: ${oneLine(dueDateLabel, 30)}`,
+      `DAYS_OVERDUE: ${Math.max(0, Number(daysOverdue) || 0)}`,
+      `CHANNEL: ${oneLine(channel || 'WhatsApp', 20)}`,
+      '',
+      'Write the reminder message now.',
+    ].join('\n'),
+  };
+}
