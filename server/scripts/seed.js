@@ -23,7 +23,10 @@ if (old) {
   for (const M of [Assessment, Attendance, AttendanceSession, AuditLog, Class, ClassSubject, Comment, Conversation, Counter, DocChunk, Document, Fee, LegacyMark, Notification, ParentLink, Score, Student, Subject, Ticket, Usage, User]) await M.deleteMany({ schoolId: old._id });
   await old.deleteOne();
 }
-await User.deleteMany({ email: { $in: ['admin@brightfuture.pk', 'teacher@brightfuture.pk', 'teacher2@brightfuture.pk', 'parent@brightfuture.pk', 'owner@parentdesk.test'] } });
+await User.deleteMany({ email: { $in: [
+  'admin@brightfuture.pk', 'teacher@brightfuture.pk', 'teacher2@brightfuture.pk', 'parent@brightfuture.pk', 'owner@parentdesk.test',
+  'tariq.raza@brightfuture.pk', 'waqas.chaudhry@brightfuture.pk', 'khalid.mehmood@brightfuture.pk',
+] } });
 await Invite.deleteMany({ note: 'seed' });
 
 // 2) school + people
@@ -53,6 +56,15 @@ for (const [classId, list] of Object.entries(roster)) {
 }
 const byName = (n) => students.find((s) => s.name === n);
 for (const n of ['Zoya Malik', 'Eman Malik']) await ParentLink.create({ schoolId, parentId: tariq._id, studentId: byName(n)._id });
+for (const [studentName, parentName, email] of [
+  ['Usman Raza', 'Tariq Raza', 'tariq.raza@brightfuture.pk'],
+  ['Ibrahim Chaudhry', 'Waqas Chaudhry', 'waqas.chaudhry@brightfuture.pk'],
+  ['Talha Mehmood', 'Khalid Mehmood', 'khalid.mehmood@brightfuture.pk'],
+]) {
+  const st = byName(studentName);
+  const p = await mk(parentName, email, 'parent');
+  await ParentLink.create({ schoolId, parentId: p._id, studentId: st._id });
+}
 
 // 4) subjects, who teaches them, their assessments, and scores
 const subj = {};

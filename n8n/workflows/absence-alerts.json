@@ -1,0 +1,324 @@
+{
+  "name": "ParentDesk - Absence Alerts",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "parentdesk-absence-alert",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "abs-webhook-trigger",
+      "name": "Teacher Marked Absent Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300],
+      "webhookId": "parentdesk-absence-alert"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "abs-cfg-url",
+              "name": "apiBaseUrl",
+              "value": "http://localhost:5000/api",
+              "type": "string"
+            },
+            {
+              "id": "abs-cfg-secret",
+              "name": "automationSecret",
+              "value": "change-this-to-a-long-random-automation-secret",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "abs-set-config",
+      "name": "Set ParentDesk Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.apiBaseUrl + '/automation/students/' + $('Teacher Marked Absent Webhook').item.json.body.student.id + '/parent-contact?schoolId=' + $('Teacher Marked Absent Webhook').item.json.body.schoolId }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-automation-secret",
+              "value": "={{ $json.automationSecret }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "abs-find-parent",
+      "name": "Find Linked Parent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [640, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-contact",
+              "leftValue": "={{ Boolean($json.parent && ($json.parent.phone || $json.parent.email)) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "abs-has-contact",
+      "name": "Has Parent Contact?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [860, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Set ParentDesk Config').item.json.apiBaseUrl + '/automation/deliver' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-automation-secret",
+              "value": "={{ $('Set ParentDesk Config').item.json.automationSecret }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ schoolId: $json.schoolId, channel: $json.parent.phone ? 'WhatsApp' : 'Email', toPhone: $json.parent.phone || '', toEmail: $json.parent.email || '', subject: 'Absence Alert: ' + $json.studentName, text: $('Teacher Marked Absent Webhook').item.json.body.message, countQuota: Boolean($json.parent.phone) }) }}",
+        "options": {}
+      },
+      "id": "abs-send-alert",
+      "name": "Send Instant Absence Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1100, 220],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Set ParentDesk Config').item.json.apiBaseUrl + '/automation/logs' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-automation-secret",
+              "value": "={{ $('Set ParentDesk Config').item.json.automationSecret }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ schoolId: $('Find Linked Parent').item.json.schoolId, workflow: 'absence_alerts', type: $json.ok === true ? 'alert' : 'error', channel: $json.channel || 'WhatsApp', studentId: $('Find Linked Parent').item.json.studentId, status: $json.ok === true ? 'success' : 'failed', text: $json.ok === true ? ('Absence alert sent to parent of ' + $('Find Linked Parent').item.json.studentName + ' (' + ($json.channel || 'WhatsApp') + ')') : ('Absence alert delivery failed for ' + $('Find Linked Parent').item.json.studentName + ': ' + ($json.error?.message || (typeof $json.error === 'string' ? $json.error : '') || $json.message || 'not configured')) }) }}",
+        "options": {}
+      },
+      "id": "abs-log-alert",
+      "name": "Log Absence Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "three-absences",
+              "leftValue": "={{ Number($('Find Linked Parent').item.json.totalAbsences) }}",
+              "rightValue": 3,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "abs-check-threshold",
+      "name": "Reached 3+ Absences?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1560, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Set ParentDesk Config').item.json.apiBaseUrl + '/automation/absence-alerts/flag-admin' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-automation-secret",
+              "value": "={{ $('Set ParentDesk Config').item.json.automationSecret }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ schoolId: $('Find Linked Parent').item.json.schoolId, studentId: $('Find Linked Parent').item.json.studentId, totalAbsences: $('Find Linked Parent').item.json.totalAbsences }) }}",
+        "options": {}
+      },
+      "id": "abs-flag-admin",
+      "name": "Flag Student for Admin",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1800, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, studentId: $('Find Linked Parent').item.json.studentId, totalAbsences: $('Find Linked Parent').item.json.totalAbsences, flagged: Number($('Find Linked Parent').item.json.totalAbsences) >= 3 }) }}",
+        "options": {}
+      },
+      "id": "abs-respond",
+      "name": "Respond to ParentDesk",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2040, 300]
+    }
+  ],
+  "connections": {
+    "Teacher Marked Absent Webhook": {
+      "main": [
+        [
+          {
+            "node": "Set ParentDesk Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set ParentDesk Config": {
+      "main": [
+        [
+          {
+            "node": "Find Linked Parent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Linked Parent": {
+      "main": [
+        [
+          {
+            "node": "Has Parent Contact?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Parent Contact?": {
+      "main": [
+        [
+          {
+            "node": "Send Instant Absence Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reached 3+ Absences?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Instant Absence Alert": {
+      "main": [
+        [
+          {
+            "node": "Log Absence Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Absence Alert": {
+      "main": [
+        [
+          {
+            "node": "Reached 3+ Absences?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reached 3+ Absences?": {
+      "main": [
+        [
+          {
+            "node": "Flag Student for Admin",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to ParentDesk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flag Student for Admin": {
+      "main": [
+        [
+          {
+            "node": "Respond to ParentDesk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1a8c2e50-0002-4000-8000-000000000002",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "pinData": {}
+}

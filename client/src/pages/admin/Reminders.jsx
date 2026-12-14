@@ -2,18 +2,25 @@ import { useState } from 'react';
 import { Check, MessageCircle, Sparkles, X } from 'lucide-react';
 import { Badge, Card, Empty, PageHeader, Tabs, Toast, useToast } from '../../components/ui.jsx';
 import { pkr } from '../../data/mock.js';
+import { LIVE } from '../../config.js';
 import { useSchool } from '../../context/SchoolContext.jsx';
 
 export default function Reminders() {
   const { reminders: items, updateReminder, approveReminder, rejectReminder } = useSchool();
   const [tab, setTab] = useState('pending');
+  const [busyId, setBusyId] = useState(null);
   const [toast, show] = useToast();
   const set = (id, patch) => updateReminder(id, patch);
   const count = (s) => items.filter((r) => r.status === s).length;
 
-  const approve = (r) => {
-    // TODO(backend): POST /api/reminders/:id/approve → triggers the n8n "send" workflow
-    approveReminder(r.id); show(`Sent to ${r.parent} via ${r.channel}`);
+  const approve = async (r) => {
+    setBusyId(r.id);
+    try {
+      await approveReminder(r.id);
+      if (!LIVE) show(`Sent to ${r.parent} via ${r.channel}`);
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
@@ -34,14 +41,17 @@ export default function Reminders() {
             </div>
             <label className="label mt-4">Message</label>
             <textarea rows={5} disabled={tab !== 'pending'} className="input resize-none leading-relaxed" value={r.draft} onChange={(e) => set(r.id, { draft: e.target.value })} />
+            {r.deliveryError && tab === 'pending' && (
+              <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{r.deliveryError}</p>
+            )}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-sm"><MessageCircle size={16} className="text-slate-400" />
                 <select disabled={tab !== 'pending'} className="input !w-auto !py-1.5" value={r.channel} onChange={(e) => set(r.id, { channel: e.target.value })}>
                   {['WhatsApp', 'SMS', 'Email'].map((c) => <option key={c}>{c}</option>)}</select></div>
               {tab === 'pending' && (
                 <div className="flex gap-2">
-                  <button className="btn-danger !py-1.5" onClick={() => rejectReminder(r.id)}><X size={15} /> Reject</button>
-                  <button className="btn-primary !py-1.5" onClick={() => approve(r)}><Check size={15} /> Approve &amp; send</button>
+                  <button disabled={busyId === r.id} className="btn-danger !py-1.5" onClick={() => rejectReminder(r.id)}><X size={15} /> Reject</button>
+                  <button disabled={busyId === r.id} className="btn-primary !py-1.5" onClick={() => approve(r)}><Check size={15} /> {busyId === r.id ? 'Sending…' : 'Approve & send'}</button>
                 </div>
               )}
             </div>

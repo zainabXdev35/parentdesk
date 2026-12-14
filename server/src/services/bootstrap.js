@@ -3,7 +3,7 @@
 //   admin   → whole school        teacher → only their classes        parent → only their children
 // (The React app only calls this when GET /api/version says something changed.)
 import {
-  Attendance, AttendanceSession, AuditLog, Class, Comment, Conversation, Document, Fee, Notification, ParentLink, Student, Ticket, User,
+  Attendance, AttendanceSession, AuditLog, AutomationLog, Class, Comment, Conversation, Document, Fee, Notification, ParentLink, Reminder, Student, Ticket, User,
 } from '../models/index.js';
 import { env } from '../config/env.js';
 import { stampLabel, todayISO } from '../utils/dates.js';
@@ -13,6 +13,7 @@ import {
 import { loadCurriculum } from './curriculum.js';
 import { currentCounts } from './limits.js';
 import { getUsage } from './usage.js';
+import { serializeAutomationLog, serializeReminder } from './automation.js';
 
 const CODE = { Present: 'P', Absent: 'A', Late: 'L' };
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -123,10 +124,12 @@ export async function buildBootstrap(user, school, lock, lockMessage) {
   }));
 
   // 3) Money, tickets, notifications, audit, documents: only what each role needs
-  let fees = []; let tickets = []; let notifications = []; let audit = []; let documents = []; let conversations = [];
+  let fees = []; let tickets = []; let notifications = []; let audit = []; let documents = []; let conversations = []; let reminders = []; let automationLogs = [];
   let analytics = { feeTrend: [], attTrend: [] };
   if (user.role === 'admin') {
     fees = await Fee.find({ schoolId }).sort({ createdAt: -1 }).limit(1000).lean();
+    reminders = await Reminder.find({ schoolId }).sort({ createdAt: -1 }).limit(300).lean();
+    automationLogs = await AutomationLog.find({ schoolId }).sort({ createdAt: -1 }).limit(100).lean();
     tickets = await Ticket.find({ schoolId }).sort({ number: -1 }).limit(200).lean();
     audit = await AuditLog.find({ schoolId }).sort({ createdAt: -1 }).limit(100).lean();
     documents = await Document.find({ schoolId }).sort({ createdAt: -1 }).limit(200).lean();
@@ -147,11 +150,11 @@ export async function buildBootstrap(user, school, lock, lockMessage) {
   return {
     school: info, classes: classesOut,
     invoices: fees.map((f) => serializeFee(f, today)),
-    reminders: [],            // AUTOMATION PHASE: n8n fee-reminder drafts
+    reminders: reminders.map(serializeReminder),
     tickets: tickets.map(serializeTicket),
     notifications: notifications.map((n) => serializeNotification(n, user.id)),
     audit: audit.map(serializeAudit),
-    automationLogs: [],       // AUTOMATION PHASE: n8n workflow log
+    automationLogs: automationLogs.map(serializeAutomationLog),
     documents: documents.map(shapeDoc), conversations, analytics,
   };
 }

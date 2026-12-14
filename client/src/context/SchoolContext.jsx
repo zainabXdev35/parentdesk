@@ -417,6 +417,28 @@ export function SchoolProvider({ children }) {
       const inv = ref.current.invoices.find((i) => i.id === id); if (!inv) return false;
       await api.del(`/fees/${inv.dbId}`); await refresh(); return true;
     }),
+    updateReminder: markDirty((id) => `rem:${id}`, updateReminder),
+    approveReminder: async (id) => {
+      const r = ref.current.reminders.find((x) => x.id === id); if (!r) return { ok: false };
+      try {
+        const res = await api.post(`/reminders/${r.dbId || r.id}/approve`, { draft: r.draft, channel: r.channel });
+        dirty.current.delete(`rem:${id}`);
+        await refresh();
+        toast(`Sent to ${r.parent} via ${r.channel}`);
+        return { ok: true, res };
+      } catch (e) {
+        await refresh();
+        toast(e.message);
+        return { ok: false, error: e.message };
+      }
+    },
+    rejectReminder: guard(async (id) => {
+      const r = ref.current.reminders.find((x) => x.id === id); if (!r) return;
+      await api.post(`/reminders/${r.dbId || r.id}/reject`, {});
+      dirty.current.delete(`rem:${id}`);
+      await refresh();
+      toast(`Rejected reminder for ${r.student}`);
+    }),
     replyTicket: guard(async (id, text) => {
       const tk = ref.current.tickets.find((x) => x.id === id); if (!tk) return;
       await api.post(`/tickets/${tk.dbId}/reply`, { text }); await refresh();

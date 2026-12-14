@@ -30,8 +30,21 @@ export function mockAnswerJson(prompt) {
   return JSON.stringify({ answer: '', sources: [], needs_human: true, reason: 'not_in_context' });
 }
 
-// Teacher-comment drafts (non-JSON). Reads small markers the real prompt also contains.
+// Teacher-comment & fee-reminder drafts (non-JSON). Reads small markers the real prompt also contains.
 export function mockCommentText(prompt) {
+  if (/TASK:\s*FEE_REMINDER/.test(prompt)) {
+    const school = /SCHOOL_NAME:\s*(.+)/.exec(prompt)?.[1]?.trim() ?? 'School';
+    const parent = /PARENT_NAME:\s*(.+)/.exec(prompt)?.[1]?.trim() ?? 'Parent';
+    const student = /STUDENT_NAME:\s*(.+)/.exec(prompt)?.[1]?.trim() ?? 'your child';
+    const cls = /CLASS_NAME:\s*(.+)/.exec(prompt)?.[1]?.trim() ?? '';
+    const term = /TERM:\s*(.+)/.exec(prompt)?.[1]?.trim() ?? 'this term';
+    const amount = /AMOUNT:\s*(.+)/.exec(prompt)?.[1]?.trim() ?? '';
+    const due = /DUE_DATE:\s*(.+)/.exec(prompt)?.[1]?.trim() ?? '';
+    const days = Number(/DAYS_OVERDUE:\s*(\d+)/.exec(prompt)?.[1] ?? 0);
+    const clsPart = cls ? ` (${cls})` : '';
+    const overduePart = days > 0 ? ` (${days} day${days === 1 ? '' : 's'} overdue)` : '';
+    return `Assalam-o-Alaikum ${parent}, this is a gentle reminder that the ${term} fee of ${amount} for ${student}${clsPart} was due on ${due}${overduePart}. Kindly clear it at your earliest convenience. JazakAllah, ${school}.`;
+  }
   const f = /STUDENT_FIRST_NAME:\s*(.+)/.exec(prompt)?.[1]?.trim() ?? 'The student';
   const avgRaw = /OVERALL_AVERAGE:\s*(\S+)/.exec(prompt)?.[1];
   const avg = avgRaw && avgRaw !== 'none' ? Number(avgRaw) : null;

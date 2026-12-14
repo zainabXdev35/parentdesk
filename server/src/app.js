@@ -22,6 +22,8 @@ import parentRoutes from './routes/parent.js';
 import { auditRouter, bootstrapRouter } from './routes/misc.js';
 import chatRoutes from './routes/chat.js';
 import webhookRoutes from './routes/webhooks.js';
+import automationRoutes from './routes/automation.js';
+import reminderRoutes from './routes/reminders.js';
 
 export function createApp() {
   const app = express();
@@ -41,8 +43,9 @@ export function createApp() {
   app.use('/api/auth/register-school', authLimiter);
   app.use('/api/auth', authRoutes);
 
-  // Chatwoot calls this itself (no login token): it proves who it is with a secret token + signature instead.
+  // Chatwoot & n8n call these without a browser JWT; each verifies its own webhook token/secret.
   app.use('/api/webhooks', webhookRoutes);
+  app.use('/api/automation', automationRoutes);
 
   // Everything below needs a valid login token
   app.use('/api', requireAuth);
@@ -59,6 +62,7 @@ export function createApp() {
   app.use('/api/students', studentRoutes);
   app.use('/api/attendance', attendanceRoutes);
   app.use('/api/fees', feeRoutes);
+  app.use('/api/reminders', reminderRoutes);
   app.use('/api', curriculumRoutes);                              // /subjects /class-subjects /assessments /scores /curriculum
   app.use('/api/documents', documentRoutes);
   app.use('/api/chat', chatRoutes);

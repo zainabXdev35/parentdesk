@@ -51,6 +51,26 @@ export const env = {
   cloudinaryCloudName: process.env.CLOUDINARY_CLOUD_NAME || '',
   cloudinaryApiKey: process.env.CLOUDINARY_API_KEY || '',
   cloudinaryApiSecret: process.env.CLOUDINARY_API_SECRET || '',
+
+  // ── Automation Layer (n8n + WhatsApp / Twilio SMS / Nodemailer Email)
+  automationWebhookSecret: process.env.AUTOMATION_WEBHOOK_SECRET || '',
+  n8nAbsenceWebhookUrl: (process.env.N8N_ABSENCE_WEBHOOK_URL || '').trim(),
+  n8nFeeSendWebhookUrl: (process.env.N8N_FEE_SEND_WEBHOOK_URL || '').trim(),
+  n8nTimeoutMs: Number(process.env.N8N_TIMEOUT_MS || 8000),
+  whatsappProvider: (process.env.WHATSAPP_PROVIDER || '').toLowerCase(), // '', 'twilio', 'meta', or 'waha'
+  whatsappWebhookUrl: (process.env.WHATSAPP_WEBHOOK_URL || '').trim(),
+  whatsappApiToken: process.env.WHATSAPP_API_TOKEN || '',
+  whatsappPhoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID || '',
+  twilioAccountSid: process.env.TWILIO_ACCOUNT_SID || '',
+  twilioAuthToken: process.env.TWILIO_AUTH_TOKEN || '',
+  twilioSmsFrom: process.env.TWILIO_SMS_FROM || '',
+  twilioWhatsappFrom: process.env.TWILIO_WHATSAPP_FROM || '',
+  smtpHost: process.env.SMTP_HOST || '',
+  smtpPort: Number(process.env.SMTP_PORT || 587),
+  smtpSecure: process.env.SMTP_SECURE === 'true',
+  smtpUser: process.env.SMTP_USER || '',
+  smtpPass: process.env.SMTP_PASS || '',
+  smtpFrom: process.env.SMTP_FROM || process.env.SMTP_USER || '',
 };
 // Signs the "who is this user" identifier given to the chat widget (a second lock on top of Chatwoot's own).
 env.chatSecret = process.env.CHAT_IDENTITY_SECRET || crypto.createHmac('sha256', env.jwtSecret).update('parentdesk-chat-identity').digest('hex');
