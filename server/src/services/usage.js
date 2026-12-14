@@ -6,20 +6,25 @@ import { LIMIT_LABELS } from '../config/plans.js';
 import { HttpError } from '../utils/errors.js';
 import { todayISO } from '../utils/dates.js';
 
-const monthKey = () => todayISO().slice(0, 7);
+const monthKey = (tz) => todayISO(new Date(), tz).slice(0, 7);
 
-export async function getUsage(schoolId) {
-  const u = await Usage.findOne({ schoolId, month: monthKey() }).lean();
-  return { month: monthKey(), aiReplies: u?.aiReplies || 0, whatsapp: u?.whatsapp || 0 };
+export async function getUsage(schoolId, tz) {
+  const month = monthKey(tz);
+  const u = await Usage.findOne({ schoolId, month }).lean();
+  return { month, aiReplies: u?.aiReplies || 0, whatsapp: u?.whatsapp || 0 };
 }
 
 export async function consume(schoolId, key, n = 1) {
-  const school = await School.findById(schoolId).select('limits plan').lean();
+  const school = await School.findById(schoolId).select('limits plan timezone').lean();
+  const month = monthKey(school?.timezone);
   const max = school?.limits?.[key];
-  const used = (await getUsage(schoolId))[key];
-  if (max != null && used + n > max) {
+  await Usage.updateOne({ schoolId, month }, { $setOnInsert: { aiReplies: 0, whatsapp: 0 } }, { upsert: true });
+
+  const filter = max != null ? { schoolId, month, [key]: { $lte: max - n } } : { schoolId, month };
+  const updated = await Usage.findOneAndUpdate(filter, { $inc: { [key]: n } }, { returnDocument: 'after' }).lean();
+  if (!updated) {
+    const used = (await getUsage(schoolId, school?.timezone))[key];
     throw new HttpError(429, `This school has used all ${max} ${LIMIT_LABELS[key]} included in the ${school.plan} plan.`, { code: 'QUOTA_REACHED', limit: key, max, used });
   }
-  await Usage.updateOne({ schoolId, month: monthKey() }, { $inc: { [key]: n } }, { upsert: true });
-  return { used: used + n, max: max ?? null };
+  return { used: updated[key], max: max ?? null };
 }

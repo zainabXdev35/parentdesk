@@ -35,7 +35,7 @@ export async function requireAuth(req, _res, next) {
   req.user = { id: String(user._id), role: user.role, schoolId: user.schoolId ? String(user.schoolId) : null, name: user.name, email: user.email };
 
   if (user.role !== 'superadmin') {
-    const school = await School.findById(user.schoolId).select('name plan status limits trialEndsAt dataVersion chat').lean();
+    const school = await School.findById(user.schoolId).select('name plan status timezone limits trialEndsAt dataVersion chat').lean();
     if (!school) throw new HttpError(401, 'This school no longer exists.');
     req.school = school;
     req.lock = lockReason(school);

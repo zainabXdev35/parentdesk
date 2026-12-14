@@ -1,10 +1,11 @@
 // Talks TO Chatwoot: posting the bot's replies and handing a conversation to a person.
 // (Chatwoot talks to us through the webhook in routes/webhooks.js.)
 import { env } from '../config/env.js';
+import { decryptSecret } from '../utils/crypto.js';
 
 const settings = (school) => ({
   baseUrl: (school.chat?.baseUrl || env.chatwootBaseUrl || '').replace(/\/$/, ''),
-  token: school.chat?.botToken || env.chatwootBotToken,
+  token: decryptSecret(school.chat?.botToken) || env.chatwootBotToken,
   accountId: String(school.chat?.accountId || ''),
 });
 export const isChatConfigured = (school) => { const s = settings(school); return !!(s.baseUrl && s.token && s.accountId); };

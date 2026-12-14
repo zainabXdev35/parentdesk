@@ -239,6 +239,8 @@ export const Document = model('Document', new Schema({
   indexing: { type: Boolean, default: false },         // an indexing job is running right now
   indexModel: { type: String, default: '' },           // which embedding model/size made the vectors (re-index when it changes)
   indexError: { type: String, default: '' },
+  cloudinaryPublicId: { type: String, default: '' },   // optional persistent file in Cloudinary
+  cloudinaryResourceType: { type: String, default: 'raw' },
   uploadedBy: ObjectId,
 }, opts));
 

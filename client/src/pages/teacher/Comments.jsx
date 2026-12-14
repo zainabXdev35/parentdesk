@@ -43,7 +43,7 @@ export default function TeacherComments() {
   const [editingCommentId, setEditingCommentId] = useState(null);
 
   const classCommentsByTab = useMemo(() => {
-    const list = currentClassObj.students;
+    const list = currentClassObj?.students ?? [];
     return {
       review: list.filter((s) => s.commentStatus === 'review'),
       approved: list.filter((s) => s.commentStatus === 'approved'),
@@ -51,6 +51,7 @@ export default function TeacherComments() {
       undraftedCount: list.filter((s) => s.commentStatus === 'none').length,
     };
   }, [currentClassObj]);
+  if (!currentClassObj) return null;
 
   const handleDraftForRemainingStudents = async () => { if ((await draftComments(selectedClassId)) > 0) setCommentTab('review'); };
   const handleCommentAction = (student, action) => {

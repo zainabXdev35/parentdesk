@@ -14,7 +14,7 @@ router.use(requireRole('admin', 'teacher'));
 
 router.get('/class/:classId', async (req, res) => {
   const cls = await assertTeacherOfClass(req.user, req.params.classId);
-  const date = todayISO();
+  const date = todayISO(new Date(), req.school?.timezone);
   const [records, session] = await Promise.all([
     Attendance.find({ schoolId: req.user.schoolId, classId: cls._id, date }).lean(),
     AttendanceSession.findOne({ schoolId: req.user.schoolId, classId: cls._id, date }).lean(),
@@ -30,7 +30,7 @@ router.post('/submit', validate(z.object({
   const { classId, records } = req.body;
   const cls = await assertTeacherOfClass(req.user, classId);
   const schoolId = req.user.schoolId;
-  const date = todayISO();
+  const date = todayISO(new Date(), req.school?.timezone);
 
   const students = await Student.find({ schoolId, classId: cls._id }).lean();
   const byId = new Map(students.map((s) => [String(s._id), s]));

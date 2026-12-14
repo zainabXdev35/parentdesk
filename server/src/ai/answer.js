@@ -46,7 +46,7 @@ export async function answerQuestion({ school, identity, question, history = [] 
   try {
     retrieval = await searchChunks(schoolId, await embedQuery(q), audiencesFor(identity), { k: env.aiTopK, minScore: provider.minScore });
     if (retrieval.stale > 0) indexPending().catch(() => {}); // some passages were made by an older model: rebuild in the background
-    if (identity.verified && identity.role === 'parent') facts = await childFactsForParent({ id: identity.userId, schoolId });
+    if (identity.verified && identity.role === 'parent') facts = await childFactsForParent({ id: identity.userId, schoolId, timezone: school.timezone });
   } catch (e) { return handoff('ai_unavailable', { error: e.message }); }
 
   const childLines = facts.flatMap((f) => f.lines);

@@ -47,6 +47,11 @@ export const env = {
   chatwootAllowUnsigned: process.env.CHATWOOT_ALLOW_UNSIGNED === 'true', // only for old Chatwoot versions that don't sign
   chatTrustPhoneChannels: (process.env.CHAT_TRUST_PHONE_CHANNELS || 'whatsapp,api').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean),
 
+  // ── Cloudinary (optional persistent file storage; required on ephemeral hosts like Railway)
+  cloudinaryCloudName: process.env.CLOUDINARY_CLOUD_NAME || '',
+  cloudinaryApiKey: process.env.CLOUDINARY_API_KEY || '',
+  cloudinaryApiSecret: process.env.CLOUDINARY_API_SECRET || '',
+
   // ── Automation Layer (n8n + WhatsApp / Twilio SMS / Nodemailer Email)
   automationWebhookSecret: process.env.AUTOMATION_WEBHOOK_SECRET || '',
   n8nAbsenceWebhookUrl: (process.env.N8N_ABSENCE_WEBHOOK_URL || '').trim(),

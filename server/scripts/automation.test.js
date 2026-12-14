@@ -42,6 +42,9 @@ Object.assign(process.env, {
   TWILIO_SMS_FROM: '+15550001111',
   TWILIO_WHATSAPP_FROM: 'whatsapp:+14155238886',
   WHATSAPP_PROVIDER: 'twilio',
+  SMTP_HOST: '',
+  SMTP_USER: '',
+  SMTP_PASS: '',
 });
 
 const { connectDB } = await import('../src/config/db.js');

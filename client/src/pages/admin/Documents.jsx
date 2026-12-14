@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { CheckCircle2, FileText, Info, Loader2, RefreshCw, Sparkles, Trash2, TriangleAlert, UploadCloud } from 'lucide-react';
+import { CheckCircle2, Download, FileText, Info, Loader2, RefreshCw, Sparkles, Trash2, TriangleAlert, UploadCloud } from 'lucide-react';
 import { Badge, Card, PageHeader } from '../../components/ui.jsx';
 import { useSchool } from '../../context/SchoolContext.jsx';
 
@@ -13,7 +13,7 @@ const size = (b) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Ma
 // KNOWLEDGE BASE: the school's own documents. The chatbot (AI phase) answers ONLY from these,
 // and only shows a document to people its audience allows.
 export default function Documents() {
-  const { documents, school, uploadDocument, deleteDocument, setDocumentAudience, reindexDocument } = useSchool();
+  const { documents, school, uploadDocument, deleteDocument, downloadDocument, setDocumentAudience, reindexDocument } = useSchool();
   const [audience, setAudience] = useState('parents');
   const [drag, setDrag] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -77,6 +77,9 @@ export default function Documents() {
                 {d.status === 'ready' ? <Badge tone="green"><CheckCircle2 size={12} /> Ready</Badge>
                   : d.status === 'failed' ? <Badge tone="red">Failed</Badge>
                   : <Badge tone="amber"><Loader2 size={12} className="animate-spin" /> Processing</Badge>}
+                {d.hasFile && (
+                  <button onClick={() => downloadDocument(d.id)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700" title="Download original file" aria-label={`Download ${d.title}`}><Download size={17} /></button>
+                )}
                 <button onClick={() => { if (window.confirm(`Delete “${d.title}”? The assistant will forget it.`)) deleteDocument(d.id); }}
                   className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={`Delete ${d.title}`}><Trash2 size={17} /></button>
               </li>

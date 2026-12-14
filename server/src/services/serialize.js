@@ -29,5 +29,6 @@ export const serializeAudit = (a) => ({ id: String(a._id), time: stampLabel(a.cr
 
 export const shapeDoc = (d) => ({
   id: String(d._id), title: d.title, filename: d.filename, size: d.size, audience: d.audience, status: d.status, error: d.error,
-  pages: d.pages, chunks: d.chunkCount, indexed: !!d.indexed, indexing: !!d.indexing, indexError: d.indexError || '', createdAt: d.createdAt,
+  pages: d.pages, chunks: d.chunkCount, indexed: !!d.indexed, indexing: !!d.indexing, indexError: d.indexError || '',
+  hasFile: !!d.cloudinaryPublicId, createdAt: d.createdAt,
 });

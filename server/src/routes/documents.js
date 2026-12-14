@@ -13,6 +13,7 @@ import { HttpError, notFound } from '../utils/errors.js';
 import { assertWithinLimit } from '../services/limits.js';
 import { logAudit } from '../services/helpers.js';
 import { shapeDoc } from '../services/serialize.js';
+import { deleteStoredFile, getSignedDownloadUrl } from '../services/storage.js';
 
 const router = Router();
 router.use(requireRole('admin'));
@@ -58,10 +59,20 @@ router.patch('/:id', validate(z.object({ title: z.string().trim().min(1).max(120
   res.json(shapeDoc(doc));
 });
 
+router.get('/:id/download', async (req, res) => {
+  const doc = await Document.findOne({ _id: req.params.id, schoolId: req.user.schoolId }).lean();
+  if (!doc) throw notFound('Document');
+  if (!doc.cloudinaryPublicId) throw new HttpError(404, 'Original file is not stored in cloud storage.');
+  const url = getSignedDownloadUrl(doc.cloudinaryPublicId, { resourceType: doc.cloudinaryResourceType || 'raw' });
+  if (!url) throw new HttpError(503, 'Cloud file storage is not configured on this server.');
+  res.json({ url });
+});
+
 router.delete('/:id', async (req, res) => {
   const doc = await Document.findOne({ _id: req.params.id, schoolId: req.user.schoolId });
   if (!doc) throw notFound('Document');
   await DocChunk.deleteMany({ documentId: doc._id, schoolId: req.user.schoolId }); // forget what it said
+  if (doc.cloudinaryPublicId) await deleteStoredFile(doc.cloudinaryPublicId, { resourceType: doc.cloudinaryResourceType || 'raw' }).catch(() => {});
   await doc.deleteOne();
   await logAudit(req.user, 'Deleted document', doc.title);
   res.json({ ok: true });

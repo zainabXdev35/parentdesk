@@ -14,7 +14,7 @@ router.use(requireRole('admin'));
 
 router.get('/', async (req, res) => {
   const fees = await Fee.find({ schoolId: req.user.schoolId }).sort({ createdAt: -1 }).limit(1000).lean();
-  const today = todayISO();
+  const today = todayISO(new Date(), req.school?.timezone);
   res.json(fees.map((f) => serializeFee(f, today)));
 });
 
@@ -52,7 +52,16 @@ router.patch('/:id/pay', async (req, res) => {
   const fee = await Fee.findOne({ _id: req.params.id, schoolId: req.user.schoolId });
   if (!fee) throw notFound('Invoice');
   if (!fee.paidAt) { fee.paidAt = new Date(); await fee.save(); await logAudit(req.user, 'Marked invoice paid', fee.invoiceNo); }
-  res.json(serializeFee(fee.toObject(), todayISO()));
+  res.json(serializeFee(fee.toObject(), todayISO(new Date(), req.school?.timezone)));
+});
+
+router.delete('/:id', async (req, res) => {
+  const fee = await Fee.findOne({ _id: req.params.id, schoolId: req.user.schoolId });
+  if (!fee) throw notFound('Invoice');
+  if (fee.paidAt) throw new HttpError(409, 'Paid invoices cannot be deleted.');
+  await fee.deleteOne();
+  await logAudit(req.user, 'Voided invoice', fee.invoiceNo);
+  res.json({ ok: true });
 });
 
 export default router;

@@ -59,7 +59,7 @@ const avgIn = (d, student) => studentAverage(student.scores, assessmentsOf(class
 
 const T = `${TEACHER.name} (Teacher)`;
 const ADMIN = 'Sana Rehman (Admin)';
-const EMPTY = { classes: [], invoices: [], reminders: [], tickets: [], notifications: [], audit: [], automationLogs: [], documents: [], conversations: [], school: null };
+const EMPTY = { classes: [], invoices: [], reminders: [], tickets: [], notifications: [], audit: [], automationLogs: [], documents: [], conversations: [], analytics: { feeTrend: [], attTrend: [] }, school: null };
 
 export function SchoolProvider({ children }) {
   const { user } = useAuth();
@@ -297,6 +297,20 @@ export function SchoolProvider({ children }) {
   // ── PARENT actions ──
   const markRead = (studentIds) => { const d = ref.current; commit({ ...d, notifications: d.notifications.map((n) => (n.studentId === null || studentIds.includes(n.studentId) ? { ...n, unread: false } : n)) }); };
 
+  const updateStudent = (id, patch) => {
+    const d = ref.current;
+    commit(patchStudent(d, id, { name: patch.name, parent: patch.parentName, phone: patch.parentPhone }));
+  };
+  const deleteStudent = (id) => {
+    const d = ref.current;
+    commit({ ...d, classes: d.classes.map((c) => ({ ...c, students: c.students.filter((s) => s.id !== id) })) });
+  };
+  const voidInvoice = (id) => {
+    const d = ref.current;
+    commit({ ...d, invoices: d.invoices.filter((i) => i.id !== id) });
+  };
+  const downloadDocument = () => toast('Original file downloads are available in live mode with cloud storage.');
+
   const resetData = () => { localStorage.removeItem(KEY); commit(makeInitialData()); };
 
   // ───────────────────────── LIVE MODE: the same actions, but they call the backend ─────────────────────────
@@ -385,6 +399,8 @@ export function SchoolProvider({ children }) {
       const r = await api.post('/students', { name: f.name, className: f.classId, parentName: f.parent, parentPhone: f.phone, parentEmail: f.email || '' });
       await refresh(); return { ok: true, credentials: r.credentials ? [r.credentials] : [] };
     }),
+    updateStudent: guard(async (id, patch) => { await api.patch(`/students/${id}`, patch); await refresh(); return true; }),
+    deleteStudent: guard(async (id) => { await api.del(`/students/${id}`); await refresh(); return true; }),
     // LIVE: pass the CSV File itself (the server reads it properly, including quoted commas)
     importStudents: guard(async (fileOrRows) => {
       let r;
@@ -396,6 +412,10 @@ export function SchoolProvider({ children }) {
     markInvoicePaid: guard(async (id) => {
       const inv = ref.current.invoices.find((i) => i.id === id); if (!inv) return;
       await api.patch(`/fees/${inv.dbId}/pay`); await refresh();
+    }),
+    voidInvoice: guard(async (id) => {
+      const inv = ref.current.invoices.find((i) => i.id === id); if (!inv) return false;
+      await api.del(`/fees/${inv.dbId}`); await refresh(); return true;
     }),
     updateReminder: markDirty((id) => `rem:${id}`, updateReminder),
     approveReminder: async (id) => {
@@ -432,6 +452,10 @@ export function SchoolProvider({ children }) {
       return doc;
     }),
     deleteDocument: guard(async (id) => { await api.del(`/documents/${id}`); await refresh(); }),
+    downloadDocument: guard(async (id) => {
+      const r = await api.get(`/documents/${id}/download`);
+      if (r?.url) window.open(r.url, '_blank', 'noopener,noreferrer');
+    }),
     reindexDocument: guard(async (id) => { await api.post(`/documents/${id}/reindex`); await refresh(); }),
     setDocumentAudience: guard(async (id, audience) => { await api.patch(`/documents/${id}`, { audience }); await refresh(); }),
 
@@ -448,8 +472,8 @@ export function SchoolProvider({ children }) {
     ...data, classes, loading: LIVE && !!user && loadedFor !== user.id, refresh, allStudents, summary, pendingReminders, openTickets, toast, resetData,
     setAttendance, unlockAttendance, submitAttendance, draftComments, draftOne, commentAction, updateCommentText,
     editScore, saveMarks, addAssessment, removeAssessment,
-    addStudent, importStudents, markInvoicePaid, updateReminder, approveReminder, rejectReminder,
-    uploadDocument, deleteDocument, setDocumentAudience, reindexDocument, addTicket, replyTicket, markRead,
+    addStudent, updateStudent, deleteStudent, importStudents, markInvoicePaid, voidInvoice, updateReminder, approveReminder, rejectReminder,
+    uploadDocument, deleteDocument, downloadDocument, setDocumentAudience, reindexDocument, addTicket, replyTicket, markRead,
     ...live, // in live mode these replace the demo versions above
   };
 

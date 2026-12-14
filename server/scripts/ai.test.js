@@ -2,19 +2,24 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
-import { connectDB } from '../src/config/db.js';
-import { Class, Comment, DocChunk, Document, Fee, ParentLink, School, Score, Assessment, ClassSubject, Subject, Student, Usage, User } from '../src/models/index.js';
-import { ingestDocument } from '../src/services/documents.js';
-import { indexDocument } from '../src/services/indexing.js';
-import { searchChunks, cosine } from '../src/services/vector.js';
-import { embedQuery, getProvider } from '../src/ai/index.js';
-import { audiencesFor, makeIdentifier, parseIdentifier, resolveIdentity } from '../src/services/chatIdentity.js';
-import { renderChildLines, childFactsForParent } from '../src/services/childFacts.js';
-import { answerQuestion, parseModelJson, HANDOFF_TEXT } from '../src/ai/answer.js';
-import { buildAnswerPrompt } from '../src/ai/prompt.js';
-import { createGeminiProvider, AiError } from '../src/ai/providers/gemini.js';
-import { limitsFor } from '../src/config/plans.js';
-import { startMockGemini } from './mock-gemini.js';
+
+// Force the offline mock provider even if .env sets LLM_PROVIDER=gemini
+process.env.LLM_PROVIDER = 'mock';
+process.env.EMBEDDING_DIMS = '256';
+
+const { connectDB } = await import('../src/config/db.js');
+const { Class, Comment, DocChunk, Document, Fee, ParentLink, School, Score, Assessment, ClassSubject, Subject, Student, Usage, User } = await import('../src/models/index.js');
+const { ingestDocument } = await import('../src/services/documents.js');
+const { indexDocument } = await import('../src/services/indexing.js');
+const { searchChunks, cosine } = await import('../src/services/vector.js');
+const { embedQuery, getProvider } = await import('../src/ai/index.js');
+const { audiencesFor, makeIdentifier, parseIdentifier, resolveIdentity } = await import('../src/services/chatIdentity.js');
+const { renderChildLines, childFactsForParent } = await import('../src/services/childFacts.js');
+const { answerQuestion, parseModelJson, HANDOFF_TEXT } = await import('../src/ai/answer.js');
+const { buildAnswerPrompt } = await import('../src/ai/prompt.js');
+const { createGeminiProvider, AiError } = await import('../src/ai/providers/gemini.js');
+const { limitsFor } = await import('../src/config/plans.js');
+const { startMockGemini } = await import('./mock-gemini.js');
 
 const made = [];
 before(async () => { await connectDB(); });

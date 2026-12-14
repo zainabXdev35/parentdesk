@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, Trash2 } from 'lucide-react';
 import { Card, FeeBadge, PageHeader, StatCard, Tabs, Toast, useToast } from '../../components/ui.jsx';
 import { Wallet, Clock, AlertTriangle } from 'lucide-react';
 import { pkr } from '../../data/mock.js';
-import { TERM } from '../../config.js';
+import { LIVE, TERM } from '../../config.js';
 import { useSchool } from '../../context/SchoolContext.jsx';
 
 export default function Fees() {
-  const { invoices, allStudents, markInvoicePaid } = useSchool();
+  const { invoices, allStudents, markInvoicePaid, voidInvoice } = useSchool();
   const current = invoices.filter((i) => i.term === TERM);
   const rows = current.length ? current : invoices; // no invoices for this month yet → show everything
   const [tab, setTab] = useState('all');
@@ -17,9 +17,14 @@ export default function Fees() {
   const list = rows.filter((r) => tab === 'all' || r.status === tab);
 
   const markPaid = (id) => {
-    // TODO(backend): PATCH /api/fees/:id { status: 'paid' }
     markInvoicePaid(id);
     show('Marked as paid. Parent portal updated.');
+  };
+
+  const removeInvoice = async (id) => {
+    if (!window.confirm(`Void unpaid invoice ${id}?`)) return;
+    await voidInvoice(id);
+    show(`Voided ${id}`);
   };
 
   return (
@@ -50,7 +55,10 @@ export default function Fees() {
                   <td className="td font-semibold">{pkr(r.amount)}</td>
                   <td className="td text-slate-500">{r.due}</td>
                   <td className="td"><FeeBadge status={r.status} /></td>
-                  <td className="td text-right">{r.status !== 'paid' && <button className="btn-ghost !py-1.5" onClick={() => markPaid(r.id)}><CheckCircle2 size={15} /> Mark paid</button>}</td>
+                  <td className="td text-right space-x-1 whitespace-nowrap">
+                    {r.status !== 'paid' && <button className="btn-ghost !py-1.5" onClick={() => markPaid(r.id)}><CheckCircle2 size={15} /> Mark paid</button>}
+                    {LIVE && r.status !== 'paid' && <button className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600" title="Void invoice" aria-label={`Void ${r.id}`} onClick={() => removeInvoice(r.id)}><Trash2 size={15} /></button>}
+                  </td>
                 </tr>); })}
             </tbody>
           </table>
