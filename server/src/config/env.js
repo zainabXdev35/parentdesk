@@ -63,6 +63,7 @@ export const env = {
   whatsappWebhookUrl: (process.env.WHATSAPP_WEBHOOK_URL || '').trim(),
   whatsappApiToken: process.env.WHATSAPP_API_TOKEN || '',
   whatsappPhoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID || '',
+  whatsappSession: process.env.WHATSAPP_SESSION || 'default',
   twilioAccountSid: process.env.TWILIO_ACCOUNT_SID || '',
   twilioAuthToken: process.env.TWILIO_AUTH_TOKEN || '',
   twilioSmsFrom: process.env.TWILIO_SMS_FROM || '',

@@ -1,4 +1,4 @@
-import { Class, ParentLink, Student, User } from '../models/index.js';
+import { Class, ParentLink, Reminder, Student, User } from '../models/index.js';
 import { HttpError } from '../utils/errors.js';
 import { hashPassword, tempPassword } from '../utils/passwords.js';
 import { assertWithinLimit } from './limits.js';
@@ -52,4 +52,29 @@ export async function createStudent(schoolId, { name, className, parentName = ''
     if (plain) credentials = { name: user.name, email: user.email, tempPassword: plain };
   }
   return { student, credentials, className: cls.name };
+}
+
+/** Keeps linked parent login accounts and unsent pending reminders in sync when a student is edited. */
+export async function syncStudentContact({ schoolId, studentId, name, parentName, parentPhone }) {
+  const userPatch = {};
+  if (parentPhone !== undefined) userPatch.phone = parentPhone;
+  if (parentName !== undefined && parentName.trim()) userPatch.name = parentName;
+
+  const reminderPatch = {};
+  if (name !== undefined) reminderPatch.studentName = name;
+  if (parentName !== undefined) reminderPatch.parentName = parentName;
+  if (parentPhone !== undefined) reminderPatch.parentPhone = parentPhone;
+
+  const tasks = [];
+  if (Object.keys(userPatch).length) {
+    const links = await ParentLink.find({ schoolId, studentId }).select('parentId').lean();
+    const parentIds = links.map((l) => l.parentId);
+    if (parentIds.length) {
+      tasks.push(User.updateMany({ _id: { $in: parentIds }, schoolId, role: 'parent' }, { $set: userPatch }));
+    }
+  }
+  if (Object.keys(reminderPatch).length) {
+    tasks.push(Reminder.updateMany({ schoolId, studentId, status: 'pending' }, { $set: reminderPatch }));
+  }
+  if (tasks.length) await Promise.all(tasks);
 }

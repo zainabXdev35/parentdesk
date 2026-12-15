@@ -6,7 +6,7 @@ import { Attendance, Class, Comment, Fee, ParentLink, Score, Student } from '../
 import { requireRole } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { HttpError, notFound } from '../utils/errors.js';
-import { createStudent, findOrCreateClass } from '../services/students.js';
+import { createStudent, findOrCreateClass, syncStudentContact } from '../services/students.js';
 import { logAudit } from '../services/helpers.js';
 
 const router = Router();
@@ -92,6 +92,13 @@ router.patch('/:id', requireRole('admin'), validate(z.object({
     }
   }
   await student.save();
+  await syncStudentContact({
+    schoolId: req.user.schoolId,
+    studentId: student._id,
+    name: req.body.name,
+    parentName: req.body.parentName,
+    parentPhone: req.body.parentPhone,
+  });
   await logAudit(req.user, 'Updated student', student.name);
   res.json({ ok: true, id: String(student._id) });
 });

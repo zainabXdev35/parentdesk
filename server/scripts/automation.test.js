@@ -7,12 +7,18 @@ import mongoose from 'mongoose';
 
 const n8nCalls = { absence: [], feeSend: [] };
 const twilioCalls = [];
+const wahaCalls = [];
 let mockN8nMode = 'succeed'; // 'succeed' | 'fail'
 
-// Local mock n8n webhook server + local mock Twilio API server
+// Local mock n8n webhook server + local mock Twilio & WAHA API server
 const mockApp = express();
 mockApp.use(express.json());
 mockApp.use(express.urlencoded({ extended: false }));
+
+mockApp.post('/waha/api/sendText', (req, res) => {
+  wahaCalls.push({ key: req.headers['x-api-key'], body: req.body });
+  res.json({ key: { id: 'waha-msg-1' } });
+});
 
 mockApp.post('/webhook/parentdesk-absence-alert', (req, res) => {
   n8nCalls.absence.push(req.body);
@@ -198,6 +204,27 @@ test('DELIVERY ENDPOINT: sends Twilio SMS/WhatsApp via /api/automation/deliver a
   assert.equal(emailRes.data.ok, false);
   assert.equal(emailRes.data.configured, false);
   assert.match(emailRes.data.error, /Nodemailer SMTP is not configured/);
+
+  // Also verify WAHA provider formatting (session, chatId, X-Api-Key)
+  const prevWa = { p: process.env.WHATSAPP_PROVIDER, u: process.env.WHATSAPP_WEBHOOK_URL, t: process.env.WHATSAPP_API_TOKEN };
+  try {
+    process.env.WHATSAPP_PROVIDER = 'waha';
+    process.env.WHATSAPP_WEBHOOK_URL = `http://127.0.0.1:${mockServer.address().port}/waha/api/sendText`;
+    process.env.WHATSAPP_API_TOKEN = 'waha-test-key';
+    const waRes = await api('POST', '/api/automation/deliver', {
+      secret: 'test-auto-secret-1234',
+      body: { schoolId: String(schoolA._id), channel: 'WhatsApp', toPhone: '0300 1112223', text: 'Test WAHA alert' },
+    });
+    assert.equal(waRes.status, 200);
+    assert.equal(waRes.data.externalMessageId, 'waha-msg-1');
+    assert.equal(wahaCalls[0].key, 'waha-test-key');
+    assert.equal(wahaCalls[0].body.session, 'default');
+    assert.equal(wahaCalls[0].body.chatId, '923001112223@c.us');
+  } finally {
+    if (prevWa.p === undefined) delete process.env.WHATSAPP_PROVIDER; else process.env.WHATSAPP_PROVIDER = prevWa.p;
+    if (prevWa.u === undefined) delete process.env.WHATSAPP_WEBHOOK_URL; else process.env.WHATSAPP_WEBHOOK_URL = prevWa.u;
+    if (prevWa.t === undefined) delete process.env.WHATSAPP_API_TOKEN; else process.env.WHATSAPP_API_TOKEN = prevWa.t;
+  }
 });
 
 test('WORKFLOW B (Absence Alerts): teacher submits absence -> webhook fires -> parent lookup -> 3+ absences flag admin', async () => {
@@ -213,8 +240,8 @@ test('WORKFLOW B (Absence Alerts): teacher submits absence -> webhook fires -> p
   assert.equal(sub.status, 200);
   assert.equal(sub.data.newAlerts, 1);
 
-  // Give the async fire-and-forget webhook a brief moment to complete
-  await new Promise((r) => setTimeout(r, 150));
+  // Give the async fire-and-forget webhook time to finish its Atlas lookup and POST
+  for (let i = 0; i < 40 && n8nCalls.absence.length === 0; i++) await new Promise((r) => setTimeout(r, 50));
   assert.equal(n8nCalls.absence.length, 1);
   const hook = n8nCalls.absence[0];
   assert.equal(hook.student.id, String(studentA._id));
@@ -237,4 +264,32 @@ test('WORKFLOW B (Absence Alerts): teacher submits absence -> webhook fires -> p
 
   const boot = await api('GET', '/api/bootstrap', { token: signToken(adminA) });
   assert.ok(boot.data.automationLogs.some((l) => l.workflow === 'absence_alerts' && l.type === 'flag' && l.text.includes('Zoya Malik')));
+});
+
+test('STUDENT CONTACT SYNC: editing student phone updates linked parent account and pending reminders', async () => {
+  const extraFee = await M.Fee.create({ schoolId: schoolA._id, studentId: studentA._id, invoiceNo: 'INV-9099', term: 'December 2026', amount: 18000, dueDate: '2020-01-10' });
+  const draftRes = await api('POST', '/api/automation/fee-reminders/draft', {
+    secret: 'test-auto-secret-1234',
+    body: { schoolId: String(schoolA._id), feeId: String(extraFee._id), channel: 'WhatsApp' },
+  });
+  assert.equal(draftRes.status, 201);
+  assert.equal(draftRes.data.reminder.parentPhone, '0300 1112223');
+
+  const patchRes = await api('PATCH', `/api/students/${studentA._id}`, {
+    token: signToken(adminA),
+    body: { parentPhone: '0323 4680532' },
+  });
+  assert.equal(patchRes.status, 200);
+
+  const [updatedStudent, updatedParent, updatedReminder, contactRes] = await Promise.all([
+    M.Student.findById(studentA._id).lean(),
+    M.User.findById(parentA._id).lean(),
+    M.Reminder.findById(draftRes.data.reminder.id).lean(),
+    api('GET', `/api/automation/students/${studentA._id}/parent-contact?schoolId=${schoolA._id}`, { secret: 'test-auto-secret-1234' }),
+  ]);
+
+  assert.equal(updatedStudent.parentPhone, '0323 4680532');
+  assert.equal(updatedParent.phone, '0323 4680532');
+  assert.equal(updatedReminder.parentPhone, '0323 4680532');
+  assert.equal(contactRes.data.parent.phone, '0323 4680532');
 });

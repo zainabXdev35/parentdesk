@@ -13,6 +13,7 @@ function getConfig() {
     whatsappWebhookUrl: (e.WHATSAPP_WEBHOOK_URL ?? env.whatsappWebhookUrl ?? '').trim(),
     whatsappApiToken: e.WHATSAPP_API_TOKEN ?? env.whatsappApiToken ?? '',
     whatsappPhoneNumberId: e.WHATSAPP_PHONE_NUMBER_ID ?? env.whatsappPhoneNumberId ?? '',
+    whatsappSession: e.WHATSAPP_SESSION ?? env.whatsappSession ?? 'default',
     whatsappBaseUrl: (e.WHATSAPP_BASE_URL || 'https://graph.facebook.com/v20.0').replace(/\/$/, ''),
     twilioBaseUrl: (e.TWILIO_BASE_URL || 'https://api.twilio.com').replace(/\/$/, ''),
     twilioAccountSid: e.TWILIO_ACCOUNT_SID ?? env.twilioAccountSid ?? '',
@@ -142,12 +143,12 @@ async function sendWhatsapp(c, { toPhone, text }) {
     const res = await fetch(c.whatsappWebhookUrl, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ chatId: `${to.replace(/^\+/, '')}@c.us`, text }),
+      body: JSON.stringify({ session: c.whatsappSession, chatId: `${to.replace(/^\+/, '')}@c.us`, text }),
       signal: AbortSignal.timeout(10000),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) return { ok: false, configured: true, channel: 'WhatsApp', error: data.error || `WAHA error (${res.status})` };
-    return { ok: true, configured: true, channel: 'WhatsApp', externalMessageId: data.id || '' };
+    if (!res.ok) return { ok: false, configured: true, channel: 'WhatsApp', error: data.error || data.message || `WAHA error (${res.status})` };
+    return { ok: true, configured: true, channel: 'WhatsApp', externalMessageId: data.key?.id || data.id || '' };
   }
 
   return { ok: false, configured: false, channel: 'WhatsApp', error: `Unknown WHATSAPP_PROVIDER "${c.whatsappProvider}".` };
