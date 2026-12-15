@@ -269,6 +269,18 @@ export const Conversation = model('Conversation', (() => {
     role: { type: String, default: 'visitor' },             // parent | teacher | admin | visitor
     status: { type: String, enum: ['bot', 'human', 'resolved'], default: 'bot' },
     lastQuestion: { type: String, default: '' },
+    lastStaffReply: { type: String, default: '' },
+    learnedAt: { type: Date, default: null },
+    learnedDocId: { type: ObjectId, default: null },
+    qaItems: {
+      type: [{
+        question: { type: String, default: '' },
+        answer: { type: String, default: '' },
+        createdAt: { type: Date, default: Date.now },
+        learnedAt: { type: Date, default: null },
+      }],
+      default: [],
+    },
     handoffReason: { type: String, default: '' },
     botReplies: { type: Number, default: 0 },
     history: { type: [{ role: String, text: String, at: Date }], default: [] },   // last few turns, for follow-up questions

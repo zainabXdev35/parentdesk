@@ -8,6 +8,7 @@ import { HttpError } from '../utils/errors.js';
 import { providerInfo } from '../ai/index.js';
 import { answerQuestion } from '../ai/answer.js';
 import { makeIdentifier, widgetHash } from '../services/chatIdentity.js';
+import { learnFromConversation } from '../services/chatLearning.js';
 import { isChatConfigured } from '../services/chatwoot.js';
 import { getUsage } from '../services/usage.js';
 import { decryptSecret } from '../utils/crypto.js';
@@ -56,6 +57,21 @@ router.post('/test', requireRole('admin'), validate(z.object({
   } else if (req.body.as !== 'visitor') identity = { verified: true, role: req.body.as, userId: req.user.id, name: req.user.name };
   const result = await answerQuestion({ school, identity, question: req.body.question });
   res.json({ ...result, asRole: identity.role });
+});
+
+router.post('/conversations/:id/learn', requireRole('admin'), validate(z.object({
+  itemId: z.string().optional(),
+  question: z.string().trim().min(1).max(600).optional(),
+  answer: z.string().trim().min(1).max(1500).optional(),
+})), async (req, res) => {
+  res.json(await learnFromConversation({
+    schoolId: req.user.schoolId,
+    conversationId: req.params.id,
+    itemId: req.body.itemId || null,
+    question: req.body.question,
+    answer: req.body.answer,
+    user: req.user,
+  }));
 });
 
 export default router;

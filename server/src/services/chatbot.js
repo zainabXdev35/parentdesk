@@ -4,9 +4,11 @@
 //   • Private information is shown only to a VERIFIED person.
 //   • If anything goes wrong or the bot is unsure, the conversation goes to a human. It never just breaks.
 import { AuditLog, Conversation, School } from '../models/index.js';
+import { env } from '../config/env.js';
 import { lockReason } from '../middleware/auth.js';
 import { answerQuestion, HANDOFF_TEXT } from '../ai/answer.js';
 import { resolveIdentity } from './chatIdentity.js';
+import { learnFromConversation } from './chatLearning.js';
 import { touchSchool } from './helpers.js';
 import { isChatConfigured, postMessage, setStatus } from './chatwoot.js';
 
@@ -35,11 +37,12 @@ export async function handleChatwootEvent(payload) {
   if (!accountId) return { ignored: 'no_account' };
   const school = await School.findOne({ 'chat.accountId': accountId }).lean();
   if (!school) return { ignored: 'unknown_account' };
-  const convo = payload.conversation || {};
+  const convo = payload.conversation || (payload.event?.startsWith('conversation_') ? payload : {});
   const convId = Number(convo.id);
 
   // a person resolved / reopened the conversation in Chatwoot → keep our record in step
   if (payload.event === 'conversation_status_changed') {
+    if (!Number.isFinite(convId) || convId <= 0) return { ignored: 'no_conversation' };
     const status = convo.status === 'resolved' ? 'resolved' : convo.status === 'pending' ? 'bot' : 'human';
     await Conversation.updateOne({ accountId, chatwootConversationId: convId }, { $set: { status } });
     await touchSchool(school._id);
@@ -48,13 +51,55 @@ export async function handleChatwootEvent(payload) {
   if (payload.event !== 'message_created') return { ignored: payload.event || 'unknown_event' };
 
   const incoming = payload.message_type === 'incoming' || payload.message_type === 0;
+  const outgoing = payload.message_type === 'outgoing' || payload.message_type === 1;
   const text = String(payload.content || '').trim();
+  const messageId = Number(payload.id);
+
+  // Capture human staff replies in Chatwoot so Admin (Option A) or auto-learn (Option B) can feed them to the AI KB.
+  if (outgoing && !payload.private && text && convId) {
+    const senderType = String(payload.sender?.type || payload.sender_type || '').toLowerCase();
+    if (senderType === 'user') {
+      const existing = await Conversation.findOne({ accountId, chatwootConversationId: convId });
+      if (existing) {
+        if (messageId) {
+          const claim = await Conversation.updateOne(
+            { _id: existing._id, processedIds: { $ne: messageId } },
+            { $push: { processedIds: { $each: [messageId], $slice: -50 } } },
+          );
+          if (claim.modifiedCount !== 1) return { ignored: 'duplicate' };
+        }
+        const replyText = text.slice(0, 1500);
+        const qaItems = [...(existing.qaItems || [])];
+        if (existing.lastQuestion) {
+          const lastItem = qaItems[qaItems.length - 1];
+          if (lastItem && !lastItem.learnedAt && lastItem.question === existing.lastQuestion) {
+            lastItem.answer = replyText;
+          } else {
+            qaItems.push({ question: existing.lastQuestion, answer: replyText, createdAt: new Date(), learnedAt: null });
+          }
+        }
+        const trimmedQa = qaItems.slice(-20);
+        await Conversation.updateOne({ _id: existing._id }, { $set: { lastStaffReply: replyText, learnedAt: null, qaItems: trimmedQa } });
+        let autoLearned = false;
+        if (env.chatAutoLearn && existing.lastQuestion) {
+          const updated = await Conversation.findById(existing._id).select('qaItems').lean();
+          const newest = updated?.qaItems?.[updated.qaItems.length - 1];
+          await learnFromConversation({ schoolId: school._id, conversationId: existing._id, itemId: newest?._id, question: existing.lastQuestion, answer: replyText })
+            .then(() => { autoLearned = true; })
+            .catch((e) => console.error('Auto-learn failed:', e.message));
+        } else {
+          await touchSchool(school._id);
+        }
+        return { capturedStaffReply: true, autoLearned };
+      }
+    }
+  }
+
   if (!incoming || payload.private || !text || !convId) return { ignored: 'not_a_customer_message' };
   if (convo.status && convo.status !== 'pending') return { ignored: 'human_in_control' };
   if (!isChatConfigured(school)) { console.error(`Chat: account ${accountId} has no bot token / base URL configured`); return { ignored: 'not_configured' }; }
 
   // handle each message once (Chatwoot may redeliver)
-  const messageId = Number(payload.id);
   await Conversation.updateOne({ accountId, chatwootConversationId: convId }, { $setOnInsert: { schoolId: school._id, status: 'bot' } }, { upsert: true });
   if (messageId) {
     const claim = await Conversation.updateOne({ accountId, chatwootConversationId: convId, processedIds: { $ne: messageId } }, { $push: { processedIds: { $each: [messageId], $slice: -50 } } });
@@ -71,7 +116,7 @@ export async function handleChatwootEvent(payload) {
 
 
   const now = new Date();
-  const base = { lastQuestion: text.slice(0, 300), role: identity.role, userId: identity.userId || null, contactName: identity.name || sender.name || '' };
+  const base = { lastQuestion: text.slice(0, 300), lastStaffReply: '', learnedAt: null, role: identity.role, userId: identity.userId || null, contactName: identity.name || sender.name || '' };
 
   if (!result.needsHuman) {
     try { await postMessage(school, convId, result.answer + sourceLine(result.sources)); }

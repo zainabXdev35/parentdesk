@@ -48,7 +48,7 @@ async function buildAttTrend(schoolId) {
 const schoolInfo = async (school, user) => ({
   name: school.name, plan: school.plan, status: school.status, timezone: school.timezone, trialEndsAt: school.trialEndsAt, version: school.dataVersion,
   chatEnabled: !!(school.chat?.websiteToken && school.chat?.hmacToken && (school.chat?.publicUrl || env.chatwootPublicUrl)), // flags only: the secrets never leave the server
-  ...(user.role === 'admin' ? { limits: school.limits, usage: await getUsage(school._id, school.timezone), counts: await currentCounts(school._id) } : {}),
+  ...(user.role === 'admin' ? { chatAutoLearn: env.chatAutoLearn, limits: school.limits, usage: await getUsage(school._id, school.timezone), counts: await currentCounts(school._id) } : {}),
 });
 
 export async function buildBootstrap(user, school, lock, lockMessage) {
@@ -138,7 +138,9 @@ export async function buildBootstrap(user, school, lock, lockMessage) {
     const base = (school.chat?.publicUrl || env.chatwootPublicUrl || '').replace(/\/$/, '');
     conversations = convs.map((c) => ({
       id: String(c._id), chatId: c.chatwootConversationId, status: c.status, role: c.role, who: c.contactName || (c.role === 'visitor' ? 'Visitor' : c.role),
-      question: c.lastQuestion, reason: c.handoffReason, botReplies: c.botReplies, at: stampLabel(c.updatedAt, tz),
+      question: c.lastQuestion, staffReply: c.lastStaffReply || '', learned: !!c.learnedAt,
+      qaItems: (c.qaItems || []).slice().reverse().map((q) => ({ id: String(q._id), question: q.question, answer: q.answer, learned: !!q.learnedAt })),
+      reason: c.handoffReason, botReplies: c.botReplies, at: stampLabel(c.updatedAt, tz),
       link: base && school.chat?.accountId ? `${base}/app/accounts/${school.chat.accountId}/conversations/${c.chatwootConversationId}` : '',
     }));
   } else if (user.role === 'parent') {

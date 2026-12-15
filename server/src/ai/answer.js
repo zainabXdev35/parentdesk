@@ -22,6 +22,10 @@ const WANTS_PERSON = [
   /\b(real|live)\s+(person|human|agent)\b/i, /\bcomplain(t|ing)?\b/i,
   /\b(insaan|insan|banda|bande se|kisi se baat|principal se|office se)\b/i, /انسان|شکایت/,
 ];
+const NO_ANSWER_PHRASES = [
+  /\b(maazrat|sorry|unfortunately)\b.{0,80}\b(maloomat|info(?:rmation)?|details|faraham|available|found|mentioned|nahi|not)\b/i,
+  /\b(koi maloomat (?:faraham )?nahi|not (?:mentioned|provided|available|included|found) in (?:the )?(?:school )?documents)\b/i,
+];
 
 export function parseModelJson(text) {
   const cleaned = String(text).replace(/```(?:json)?/gi, '').trim();
@@ -68,6 +72,8 @@ export async function answerQuestion({ school, identity, question, history = [] 
   if (parsed.needs_human) return handoff(parsed.reason || 'model_unsure');
   if (!parsed.answer) return handoff('empty_answer');
   if (!cited.length) return handoff('ungrounded'); // an answer with no source is never sent
+  if (NO_ANSWER_PHRASES.some((re) => re.test(parsed.answer))) return handoff('not_in_context');
+  const cleanAnswer = parsed.answer.replace(/\s*\[(?:S|R)\d+\]/g, '').trim();
 
   const seen = new Set(); const sources = [];
   for (const s of cited) {
@@ -75,5 +81,5 @@ export async function answerQuestion({ school, identity, question, history = [] 
     const h = docLabels.get(s); const key = `${h.documentId}:${h.page}`;
     if (!seen.has(key)) { seen.add(key); sources.push({ kind: 'document', title: h.title, page: h.page, documentId: h.documentId }); }
   }
-  return { answer: parsed.answer, sources, needsHuman: false, reason: '', usedRecord: sources.some((s) => s.kind === 'record') };
+  return { answer: cleanAnswer || parsed.answer, sources, needsHuman: false, reason: '', usedRecord: sources.some((s) => s.kind === 'record') };
 }

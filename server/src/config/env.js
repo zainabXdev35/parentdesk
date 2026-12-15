@@ -37,6 +37,8 @@ export const env = {
   aiMinScore: process.env.AI_MIN_SCORE ? Number(process.env.AI_MIN_SCORE) : null, // how similar a passage must be to count as relevant
   aiTopK: Number(process.env.AI_TOP_K || 4),
   aiRetryMs: Number(process.env.AI_RETRY_MS || 1500),                // first wait after a rate-limit error (doubles each retry)
+  aiReplyLanguage: (process.env.AI_REPLY_LANGUAGE || 'auto').toLowerCase(), // 'auto' or 'roman-urdu'
+  chatAutoLearn: process.env.CHAT_AUTO_LEARN === 'true',               // false = Option A (Admin 1-click approve), true = Option B (auto-learn)
 
   // ── Chatwoot (the chat interface)
   chatwootBaseUrl: (process.env.CHATWOOT_BASE_URL || '').replace(/\/$/, ''),          // how THIS server reaches Chatwoot

@@ -458,6 +458,12 @@ export function SchoolProvider({ children }) {
     }),
     reindexDocument: guard(async (id) => { await api.post(`/documents/${id}/reindex`); await refresh(); }),
     setDocumentAudience: guard(async (id, audience) => { await api.patch(`/documents/${id}`, { audience }); await refresh(); }),
+    learnConversation: guard(async (id, payload) => {
+      const r = await api.post(`/chat/conversations/${id}/learn`, payload || {});
+      await refresh();
+      toast(r?.indexed ? 'Saved to AI Knowledge Base!' : 'Saved to Knowledge Base (indexing pending).');
+      return true;
+    }),
 
     // parent
     addTicket: async ({ studentId, question, note }) => {
@@ -473,7 +479,7 @@ export function SchoolProvider({ children }) {
     setAttendance, unlockAttendance, submitAttendance, draftComments, draftOne, commentAction, updateCommentText,
     editScore, saveMarks, addAssessment, removeAssessment,
     addStudent, updateStudent, deleteStudent, importStudents, markInvoicePaid, voidInvoice, updateReminder, approveReminder, rejectReminder,
-    uploadDocument, deleteDocument, downloadDocument, setDocumentAudience, reindexDocument, addTicket, replyTicket, markRead,
+    uploadDocument, deleteDocument, downloadDocument, setDocumentAudience, reindexDocument, learnConversation: async () => false, addTicket, replyTicket, markRead,
     ...live, // in live mode these replace the demo versions above
   };
 

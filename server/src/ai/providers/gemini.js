@@ -16,11 +16,11 @@ export function createGeminiProvider(cfg = env) {
   let minimalEmbed = false;   // set if Google rejects our optional embedding settings
   let effectiveDims = cfg.embeddingDims;
 
-  async function call(path, { method = 'POST', body, tries = 4 } = {}) {
+  async function call(path, { method = 'POST', body, tries = 4, timeoutMs = 20000 } = {}) {
     let wait = cfg.aiRetryMs;
     for (let attempt = 1; ; attempt++) {
       let res;
-      try { res = await fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(45000) }); }
+      try { res = await fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs) }); }
       catch (e) { if (attempt >= tries) throw new AiError(`Could not reach Gemini: ${e.message}`, 'network'); await sleep(wait); wait *= 2; continue; }
       if (res.ok) return res.json();
       const text = await res.text().catch(() => '');
@@ -85,12 +85,22 @@ export function createGeminiProvider(cfg = env) {
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: { temperature: 0.2, maxOutputTokens: 1200, ...(withJson ? { responseMimeType: 'application/json' } : {}) },
       });
-      let r;
-      try { r = await call(`/models/${model}:generateContent`, { body: body(json) }); }
-      catch (e) { if (json && e.code === 'bad_request') r = await call(`/models/${model}:generateContent`, { body: body(false) }); else throw e; }
-      const text = (r.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
-      if (!text) throw new AiError(`Gemini returned no text${r.promptFeedback?.blockReason ? ` (blocked: ${r.promptFeedback.blockReason})` : ''}.`, 'empty');
-      return text;
+      const ask = async (m, tries) => {
+        let r;
+        try { r = await call(`/models/${m}:generateContent`, { body: body(json), tries }); }
+        catch (e) { if (json && e.code === 'bad_request') r = await call(`/models/${m}:generateContent`, { body: body(false), tries }); else throw e; }
+        const text = (r.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
+        if (!text) throw new AiError(`Gemini returned no text${r.promptFeedback?.blockReason ? ` (blocked: ${r.promptFeedback.blockReason})` : ''}.`, 'empty');
+        return text;
+      };
+      try {
+        return await ask(model, cfg.llmModel === 'auto' ? 2 : 4);
+      } catch (e) {
+        if (cfg.llmModel === 'auto' && e.code !== 'auth' && model !== 'gemini-flash-lite-latest') {
+          return ask('gemini-flash-lite-latest', 2);
+        }
+        throw e;
+      }
     },
   };
 }

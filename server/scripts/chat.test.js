@@ -212,3 +212,56 @@ test('platform owner connects a school to Chatwoot; the secrets are write-only',
   await api('PATCH', `/api/platform/schools/${bare._id}/chat`, { token: tok(owner), body: { hmacToken: '' } });   // empty string clears one field
   assert.equal((await api('GET', '/api/chat/config', { token: tok(other) })).data.enabled, false);
 });
+
+test('CHAT LEARNING: Option A captures staff reply for admin approval, Option B auto-learns into Knowledge Base', async () => {
+  const { env } = await import('../src/config/env.js');
+  // 1) Visitor asks something not in docs -> handed off
+  const h = await hook(26, 'What is the summer uniform color?');
+  assert.equal(h.data.result.handoff, 'no_knowledge');
+
+  // 2) Staff replies in Chatwoot (Option A: captured on conversation, NOT yet in KB)
+  const staffPayload = { ...incoming({ conv: 26, id: ++nextId, text: 'Summer uniform is white shirt and grey trousers.' }), message_type: 'outgoing', sender: { type: 'user', name: 'Admin A' } };
+  const cap = await sendWebhook(base, staffPayload);
+  assert.equal(cap.data.result.capturedStaffReply, true);
+  assert.equal(cap.data.result.autoLearned, false);
+
+  const convRec = await M.Conversation.findOne({ chatwootConversationId: 26, accountId: '7' }).lean();
+  assert.match(convRec.lastStaffReply, /white shirt/);
+  assert.equal(convRec.learnedAt, null);
+  assert.equal((await hook(27, 'What is the summer uniform color?')).data.result.handoff, 'no_knowledge');
+
+  // 3) Later question on the SAME conversation must NOT erase the pending staff reply
+  await hook(26, 'What are the school timings?');
+  const convAfter = await M.Conversation.findOne({ chatwootConversationId: 26, accountId: '7' }).lean();
+  assert.equal(convAfter.qaItems.length, 1);
+  assert.equal(convAfter.qaItems[0].question, 'What is the summer uniform color?');
+
+  // 4) Only admin of that school may approve into KB (Option A)
+  assert.equal((await api('POST', `/api/chat/conversations/${convRec._id}/learn`, { token: tok(parent), body: {} })).status, 403);
+  const learned = await api('POST', `/api/chat/conversations/${convRec._id}/learn`, { token: tok(admin), body: { itemId: String(convAfter.qaItems[0]._id) } });
+  assert.equal(learned.status, 200);
+  assert.equal(learned.data.ok, true);
+  assert.equal(learned.data.indexed, true);
+
+  // 4) Next visitor asking the same question now gets an AI reply from Staff Answered FAQs
+  const r2 = await hook(28, 'What is the summer uniform color?');
+  assert.equal(r2.data.result.replied, true);
+  assert.match(say(28).join('\n'), /white shirt/i);
+  assert.match(say(28).join('\n'), /Staff Answered FAQs/);
+
+  // 5) Option B: auto-learn immediately when CHAT_AUTO_LEARN is enabled
+  const prevAuto = env.chatAutoLearn;
+  env.chatAutoLearn = true;
+  try {
+    await hook(29, 'What time does the school library open?');
+    const autoStaff = { ...incoming({ conv: 29, id: ++nextId, text: 'The school library opens at 9:00 AM daily.' }), message_type: 'outgoing', sender: { type: 'user', name: 'Admin A' } };
+    const autoRes = await sendWebhook(base, autoStaff);
+    assert.equal(autoRes.data.result.capturedStaffReply, true);
+    assert.equal(autoRes.data.result.autoLearned, true);
+    const r3 = await hook(30, 'What time does the school library open?');
+    assert.equal(r3.data.result.replied, true);
+    assert.match(say(30).join('\n'), /9:00 AM/);
+  } finally {
+    env.chatAutoLearn = prevAuto;
+  }
+});

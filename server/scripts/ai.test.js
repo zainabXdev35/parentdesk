@@ -161,6 +161,8 @@ test('answer: a citation to a source that does not exist is not accepted; AI cra
   try {
     p.generate = async () => JSON.stringify({ answer: 'x', sources: ['S99'], needs_human: false });
     assert.equal((await answerQuestion({ school: sc, identity: { verified: false, role: 'visitor' }, question: 'fee due?' })).reason, 'ungrounded');
+    p.generate = async () => JSON.stringify({ answer: 'Maazrat, school ke documents mein lunch ke baray mein koi maloomat faraham nahi ki gayi hain [S1].', sources: ['S1'], needs_human: false });
+    assert.equal((await answerQuestion({ school: sc, identity: { verified: false, role: 'visitor' }, question: 'fee due?' })).reason, 'not_in_context');
     p.generate = async () => { throw new AiError('boom', 'network'); };
     const r = await answerQuestion({ school: sc, identity: { verified: false, role: 'visitor' }, question: 'fee due late charge?' });
     assert.equal(r.needsHuman, true); assert.equal(r.reason, 'ai_unavailable');
