@@ -16,12 +16,12 @@ Parent's browser ── chat bubble (Chatwoot widget) ──► CHATWOOT (Docker
                                        Not sure? → status "Open" → your staff take over in Chatwoot
 ```
 
-> **Honest notes before you start**
+> **Notes before you start**
 >
-> - This guide was written from Chatwoot's documentation. Menu names move between Chatwoot versions; if a label differs, look for the closest one.
-> - Chatwoot is heavy. Chatwoot's own docs list **4 GB of RAM** as the minimum. On an 8 GB PC this works if you follow Step 1 (limit Docker's memory) and close other heavy programs.
-> - Run `npm run chatwoot:check` (in `server/`) at any point: it tells you what is missing.
-> - **Try the assistant first without any of this:** log in as the admin → **AI assistant** page → "Try the assistant". It works with no Chatwoot, so you can test your documents and answers before connecting a chat.
+> - Menu labels can vary slightly between Chatwoot versions; if a label differs, look for the closest equivalent.
+> - Chatwoot is resource-intensive (~4 GB RAM recommended). On an 8 GB PC, follow Step 1 (limit Docker memory) and close unused heavy applications.
+> - Run `npm run chatwoot:check` (in `server/`) at any point to diagnose connection or token issues.
+> - **Try the AI assistant without Chatwoot first:** Log in as Admin → **AI assistant** → *"Try the assistant"* to test your documents and RAG answers before connecting Chatwoot.
 
 ---
 
@@ -134,6 +134,6 @@ _Shortcut for the demo school:_ put `CHATWOOT_DEMO_ACCOUNT_ID`, `CHATWOOT_DEMO_W
 
 ## Later, for real schools
 
-- **One workspace per school, created automatically.** Chatwoot's Platform API can create accounts, users and bots, but only on a self-hosted install: that is why we run Chatwoot ourselves. We will add this when the first real school is onboarded.
-- **Hosting.** Chatwoot is several services. Put it on a small always-on server (or a Railway template), not on a laptop.
-- **WhatsApp and the other channels** (Facebook, Instagram) are added as extra inboxes in the same Chatwoot; the assistant already treats a verified WhatsApp number as proof of identity. The WhatsApp connection (WAHA for the demo, the official API for real schools) is the next phase.
+- **One workspace per school:** Chatwoot's Platform API supports creating isolated accounts, agents, and bots per school on self-hosted installs.
+- **Production hosting:** Chatwoot runs multiple services (`rails`, `sidekiq`, `pgvector`, `redis`), so host it on an always-on server/VPS or cloud container template for 24/7 availability.
+- **WhatsApp notifications:** Outbound WhatsApp fee reminders and alerts are handled through **WAHA** (`infra/waha/`) and **n8n** — see [AUTOMATION_SETUP.md](AUTOMATION_SETUP.md).
