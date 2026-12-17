@@ -242,7 +242,7 @@ export default function Landing() {
           <Link to={cta.to} className="rounded-xl bg-white px-6 py-3 text-base font-bold text-brand-900 transition hover:bg-brand-50">{cta.label}</Link>
         </div>
       </section>
-      <footer className="mx-auto max-w-6xl px-5 py-8 text-xs text-slate-500">ParentDesk. All schools, names and conversations shown on this page are fictional samples.</footer>
+      <footer className="mx-auto max-w-6xl px-5 py-8 text-xs text-slate-500">&copy; {new Date().getFullYear()} ParentDesk. School communication, attendance, and fee automation platform.</footer>
     </div>
   );
 }
